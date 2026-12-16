@@ -74,13 +74,14 @@ function agg(list) {
   });
   a.pct = a.target > 0 ? a.os / a.target * 100 : 0; return a;
 }
+const mkJ = () => ({ t1: { os: 0, deb: 0 }, t2: { os: 0, deb: 0 }, t3: { os: 0, deb: 0 }, kprs: { os: 0, deb: 0 }, sec: { os: 0, deb: 0 } });
 function summarize(rows, roster, upto) {
   const used = rows.filter(r => !upto || r.tanggal <= upto), act = roster.filter(r => r.aktif !== false);
   const perRM = act.map((r, ix) => {
     const mine = used.filter(x => (x.full && r.full ? x.full === r.full : x.rm === r.short)), day = upto ? mine.filter(x => x.tanggal === upto) : [];
-    const o = { t1: 0, t2: 0, t3: 0, kprs: 0, sec: 0 }; mine.forEach(x => (o[jkey(x.jenis)] += x.plafon));
+    const o = { t1: 0, t2: 0, t3: 0, kprs: 0, sec: 0 }, dayJ = mkJ(); mine.forEach(x => (o[jkey(x.jenis)] += x.plafon)); day.forEach(x => { const q = dayJ[jkey(x.jenis)]; q.os += x.plafon; q.deb += x.deb; });
     const os = mine.reduce((s, x) => s + x.plafon, 0), p = r.target > 0 ? os / r.target * 100 : 0, m = String(r.area || '').match(/\d/);
-    return { ...r, ix, areaKey: m ? Number(m[0]) : AREA_BY_KANCA[r.kanca] || 0, ...o, os, deb: mine.reduce((s, x) => s + x.deb, 0), osDay: day.reduce((s, x) => s + x.plafon, 0), debDay: day.reduce((s, x) => s + x.deb, 0), pct: p, k: kuadran(p) };
+    return { ...r, ix, dayJ, areaKey: m ? Number(m[0]) : AREA_BY_KANCA[r.kanca] || 0, ...o, os, deb: mine.reduce((s, x) => s + x.deb, 0), osDay: day.reduce((s, x) => s + x.plafon, 0), debDay: day.reduce((s, x) => s + x.deb, 0), pct: p, k: kuadran(p) };
   });
   const byPct = (a, b) => b.pct - a.pct || b.os - a.os || a.ix - b.ix;
   const km = new Map(); perRM.forEach(r => (km.get(r.kanca) || km.set(r.kanca, []).get(r.kanca)).push(r));
@@ -88,8 +89,9 @@ function summarize(rows, roster, upto) {
   const am = new Map(); perRM.forEach(r => (am.get(r.areaKey) || am.set(r.areaKey, []).get(r.areaKey)).push(r));
   const perArea = [...am].sort((a, b) => a[0] - b[0]).map(([key, l]) => ({ key, name: AREA_NAME[key] || '-', rms: [...l].sort(byPct), ...agg(l) }));
   const harian = {}; used.forEach(x => { const h = harian[x.tanggal] = harian[x.tanggal] || { baris: 0, deb: 0, os: 0 }; h.baris++; h.deb += x.deb; h.os += x.plafon; });
-  const tot = agg(perRM);
-  return { perRM, perKanca, perArea, tot, byPct, os: tot.os, deb: tot.deb, target: tot.target, pct: tot.pct, kuadran: tot.k, harian, jumlahRM: act.length };
+  const tot = agg(perRM), dayJ = mkJ(), allJ = mkJ();
+  used.forEach(x => { if (!perRM.some(r => (x.full && r.full ? x.full === r.full : x.rm === r.short))) return; const k = jkey(x.jenis); allJ[k].os += x.plafon; allJ[k].deb += x.deb; if (upto && x.tanggal === upto) { dayJ[k].os += x.plafon; dayJ[k].deb += x.deb; } });
+  return { perRM, perKanca, perArea, tot, byPct, dayJ, allJ, os: tot.os, deb: tot.deb, target: tot.target, pct: tot.pct, kuadran: tot.k, harian, jumlahRM: act.length };
 }
 function baseline(rows, roster, y, m) {
   const [py, pm] = m === 1 ? [y - 1, 12] : [y, m - 1];
@@ -97,24 +99,40 @@ function baseline(rows, roster, y, m) {
   const s = summarize(prev, roster); return { label: `${BP[pm - 1]}'${String(py).slice(2)}`, kuadran: s.kuadran };
 }
 
-// ---------- Caption (ubah di sini bila format panduan berbeda) ----------
-const sh = r => r.short.replace(/\s*\(.*\)/, '') + ' (' + r.kanca.replace(/^KC\s+/, '') + ')';
-const KLAB = ['Kuadran 1 (>105%)', 'Kuadran 2 (100–104,99%)', 'Kuadran 3 (50–99,99%)', 'Kuadran 4 (<50%)'];
+// ---------- Caption (sesuai format WhatsApp yang dipakai) ----------
+const nfr = (n, a, b) => Number(n).toLocaleString('id-ID', { minimumFractionDigits: a, maximumFractionDigits: b });
+const cap = jt => { jt = Math.round(jt * 100 + 1e-6) / 100; return jt < 1000 ? `${nfr(jt, 0, 2)} JT` : `${nfr(Math.round(jt / 1000 * 100 + 1e-6) / 100, 2, 2)} M`; };
+const JLAB = { t1: 'Tier 1', t2: 'Tier 2', t3: 'Tier 3', kprs: 'KPRS', sec: 'Secondary / Take Over / Top Up' };
 function caption1(s, tgl, now) {
-  const asc = [...s.perRM].sort((a, b) => a.pct - b.pct || a.os - b.os).slice(0, 10), nol = asc.filter(r => r.pct === 0).length, o = [];
-  o.push(`Selamat ${salam(now)}, berikut Rekap Harian KPR RO Medan posisi ${tglPanjang(tgl)}`, '', `Total Disburse: ${rp(s.os)} (${s.deb} Deb)`, `Pencapaian: ${pct(s.pct)} dari target ${rp(s.target)}`, '');
+  const o = [`Selamat ${salam(now)} bapak RCEO, RCBH, BOH`, 'Berikut realisasi KPR',
+    `Total Disbursed KPR ${tglPanjang(tgl)} Sebanyak ${s.tot.debDay} Debitur dgn OS sebesar Rp. ${cap(s.tot.osDay)}`, ''];
+  ['t1', 't2', 't3', 'kprs', 'sec'].forEach(j => {
+    const l = s.perRM.filter(r => r.dayJ[j].os > 0 || r.dayJ[j].deb > 0).sort((a, b) => b.dayJ[j].os - a.dayJ[j].os);
+    if (!l.length) return;
+    o.push(`${JLAB[j]} :`); l.forEach((r, i) => o.push(`${i + 1}.${r.short} ${cap(r.dayJ[j].os)}`)); o.push('');
+  });
+  o.push('RM dengan Pencapaian Tertinggi :');
+  [...s.perRM].sort(s.byPct).slice(0, 4).forEach((r, i) => o.push(`${i + 1}.${r.short} ${nfr(r.pct, 2, 2)}%`));
+  const asc = [...s.perRM].sort((a, b) => a.pct - b.pct || a.os - b.os || a.ix - b.ix).slice(0, 10), nol = asc.filter(r => r.pct === 0).length;
+  o.push('');
   if (nol > 5) o.push(`RM dengan Kuadran 4 : ${nol} RM masih di 0% pencapaian`);
-  else { o.push('RM dengan Kuadran 4 :'); asc.filter(r => r.k === 4).forEach((r, i) => o.push(`${i + 1}. ${sh(r)} - ${rp(r.os)} (${pct(r.pct)})`)); }
-  o.push('', 'Pencapaian tertinggi :');
-  [...s.perRM].sort((a, b) => b.pct - a.pct || b.os - a.os).slice(0, 4).forEach((r, i) => o.push(`${i + 1}. ${sh(r)} - ${rp(r.os)} (${pct(r.pct)})`));
+  else { o.push('RM dengan Kuadran 4 :'); asc.filter(r => r.k === 4).forEach((r, i) => o.push(`${i + 1}.${r.short} ${nfr(r.pct, 2, 2)}%`)); }
+  o.push('', 'Terima Kasih Bapak');
   return o.join('\n');
 }
-function caption2(s, tgl, base) {
-  const o = [`Produktivitas RM KPR RO Medan posisi ${tglPanjang(tgl)}`, ''];
-  s.kuadran.forEach((n, i) => { const d = base ? n - base.kuadran[i] : null; o.push(`${KLAB[i]}: ${n} RM${d == null ? '' : ` (${d > 0 ? '+' : ''}${d} vs ${base.label})`}`); });
-  const bp = base ? base.kuadran[0] + base.kuadran[1] : null;
-  o.push('', `RM produktif (K1+K2): ${s.kuadran[0] + s.kuadran[1]} dari ${s.jumlahRM} RM${bp == null ? '' : ` (${base.label}: ${bp})`}`, `RM belum realisasi (0 Deb): ${s.perRM.filter(r => r.deb === 0).length} RM`);
-  return o.join('\n');
+function caption2(s, tgl) {
+  const T = tgl && tglPanjang(tgl), d = s.dayJ, a = s.allJ, rp2 = x => `Rp. ${cap(x)}`, line = (n, x) => `- ${n} : ${rp2(x.os)} // ${x.deb} Deb`;
+  const prim = x => ({ os: x.t1.os + x.t2.os + x.t3.os, deb: x.t1.deb + x.t2.deb + x.t3.deb }), tot = x => ({ os: prim(x).os + x.sec.os + x.kprs.os, deb: prim(x).deb + x.sec.deb + x.kprs.deb });
+  return [`Laporan Realisasi KPR Regional Office Medan  ${T}`, '', `Realisasi KPR Regional Office Medan  ${T}`,
+    line('Developer Tier 1', d.t1), line('Developer Tier 2', d.t2), line('Developer Tier 3', d.t3),
+    `Total Real KPP Komersial Primary : ${rp2(prim(d).os)} // ${prim(d).deb} Deb`, 'Realisasi Berdasarkan Fasilitas KPR',
+    line('Primary', prim(d)), line('Secondary/Top Up/Refinancing', d.sec), line('KPRS FLPP', d.kprs),
+    `Total Realisasi KPP All Product : ${rp2(tot(d).os)} // ${tot(d).deb} Deb`, '',
+    `*Rekap Disbursed KPR s.d ${T}*`, '*1. Realisasi Berdasarkan Tiering Developer*',
+    ` - Developer Tier 1 : ${rp2(a.t1.os)}`, ` - Developer Tier 2 : ${rp2(a.t2.os)}`, ` - Developer Tier 3 : ${rp2(a.t3.os)}`,
+    `*Total Real KPP Komersial Primary : ${rp2(prim(a).os)}*`, '*2. Realisasi Berdasarkan Fasilitas KPR*',
+    `- Primary : ${rp2(prim(a).os)}`, `- Secondary/Top Up/Refinancing : ${rp2(a.sec.os)}`, `- KPRS FLPP : ${rp2(a.kprs.os)}`,
+    `*Total Realisasi KPP All Product : ${rp2(tot(a).os)} // ${tot(a).deb} Deb*`, '', 'Terimakasih Bapak'].join('\n');
 }
 
 // ---------- HTML gambar/PDF (meniru format laporan lama) ----------

@@ -159,7 +159,7 @@ function pasteRoster() {
     const target = Number((p[2] || '').replace(/[.,](?=\d{3}\b)/g, '').replace(',', '.'));
     if (p.length < 3 || !p[0].startsWith('KC') || !(target >= 0)) { bad.push(line.trim()); continue; }
     const old = S.roster.find(r => r.full === p[1]);
-    const first = p[1].split(' ')[0], kode = KODE[p[0]] || p[0].replace(/^KC\s+/, '');
+    const w = p[1].split(' '), first = (w[0].length <= 2 && w[1]) ? w[1] : w[0], kode = KODE[p[0]] || p[0].replace(/^KC\s+/, '');
     out.push({ short: old?.short || `${first} (${kode})`, full: p[1], kanca: p[0], area: '', target, aktif: true });
   }
   if (bad.length) return alert('Baris tidak terbaca:\n' + bad.join('\n'));
