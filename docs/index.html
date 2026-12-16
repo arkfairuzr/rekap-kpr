@@ -1,7 +1,6 @@
 <!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rekap Harian KPR RO Medan</title>
 <script src="config.js"></script><script src="roster-seed.js"></script>
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -20,9 +19,7 @@ pre{background:#0f1b2b;color:#e8f0fb;padding:12px;border-radius:8px;white-space:
 </style>
 <header><h1>Rekap Harian KPR RO Medan</h1><nav id="nav" class="hide"></nav><span id="who" class="note" style="color:#cfe0f7;margin-left:auto"></span></header>
 <main>
-<div id="gate" class="card"><h2>Hubungkan Google Spreadsheet</h2>
- <p class="note">Data disimpan di spreadsheet Google Anda sendiri. Buat spreadsheet kosong, lalu tempel ID-nya (bagian antara <code>/d/</code> dan <code>/edit</code> di URL).</p>
- <div class="row" id="sidrow"><input id="sid" placeholder="ID spreadsheet" style="flex:1"><button class="p" onclick="connect()">Masuk dengan Google</button></div><p id="gmsg"></p></div>
+<div id="gate" class="card"><h2>Rekap Harian KPR RO Medan</h2><p class="note">Klik untuk membuka aplikasi. Data tersimpan di Google Spreadsheet pemilik.</p><div class="row"><button class="p" onclick="enter()">Masuk</button></div><p id="gmsg"></p></div>
 <div id="app" class="hide">
 <section id="t-input">
  <div class="card"><h2>Catat entri</h2>

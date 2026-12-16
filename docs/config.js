@@ -1,3 +1,2 @@
-// OAuth Client ID (Web application). Ini bukan rahasia; JANGAN taruh client secret di sini.
-// spreadsheetId (opsional): isi ID spreadsheet di sini supaya tidak perlu menempelnya di tiap perangkat.
-window.APP_CONFIG = { spreadsheetId: '1UTgG0pfUK7HMRCZjREyTUyNHkUaLQ-P7aHLFCn24HNY', clientId: '25172392697-1cfoj7ukmn9uudqs0319792vpi11rrte.apps.googleusercontent.com' };
+// scriptUrl: alamat web app Google Apps Script (lihat SETUP_APPS_SCRIPT.md). Bukan rahasia, tapi siapa pun yang tahu alamat ini bisa membaca dan menulis data.
+window.APP_CONFIG = { scriptUrl: '', key: '' };

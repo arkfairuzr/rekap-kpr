@@ -1,83 +1,40 @@
 const $ = id => document.getElementById(id);
 const { nf, rp, dmy, esc, BULAN } = L;
 L.setAssets({ dan: new URL('assets/danantara.png', location.href).href, bri: new URL('assets/bri_kpr.png', location.href).href });
-const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 const HEAD = ['BLN', 'THN', 'Tanggal', 'Nama RM', 'Plafon', 'Deb', 'Jenis', 'kanca', 'Nama RM full'];
-let token = null, tokenClient, SID = localStorage.getItem('sid') || window.APP_CONFIG.spreadsheetId || '', pendingRej = null, sheetIds = {};
 let S = { rows: [], roster: [], cfg: { targetTotal: 88400 } }, prevRows = [];
 const today = new Date().toISOString().slice(0, 10);
 
-// ---------- Google auth & Sheets ----------
-function getToken(prompt = '') {
-  return new Promise((res, rej) => {
-    if (!window.google?.accounts) return rej(new Error('Library Google belum termuat, coba lagi'));
-    const cid = window.APP_CONFIG.clientId;
-    if (!cid || cid.startsWith('ISI_')) return rej(new Error('Client ID belum diisi di config.js'));
-    tokenClient = tokenClient || google.accounts.oauth2.initTokenClient({ client_id: cid, scope: SCOPE, callback: () => {}, error_callback: e => pendingRej && pendingRej(new Error(e.type || 'login_gagal')) });
-    pendingRej = rej; const t = setTimeout(() => rej(new Error('timeout')), prompt === '' ? 8000 : 120000);
-    tokenClient.callback = r => { clearTimeout(t); r.error ? rej(new Error(r.error)) : (token = r.access_token, res(token)); };
-    tokenClient.requestAccessToken({ prompt });
-  });
-}
-async function sheets(path, opt = {}, retry = true) {
-  const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID}${path}`, { ...opt, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' } });
-  if (r.status === 401 && retry) { await getToken(''); return sheets(path, opt, false); }
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error?.message || r.status);
+// ---------- Backend: Google Apps Script milik pemilik spreadsheet ----------
+let tokenDummy = null;
+async function gas(action, payload = {}) {
+  const url = window.APP_CONFIG.scriptUrl, key = window.APP_CONFIG.key;
+  if (!url) throw new Error('scriptUrl belum diisi di config.js (lihat SETUP_APPS_SCRIPT.md)');
+  const r = await fetch(url, { method: 'POST', body: JSON.stringify({ action, key, ...payload }) }); // text/plain: tanpa preflight CORS
+  const j = await r.json().catch(() => { throw new Error('Respons backend tidak terbaca (cek deploy Apps Script)'); });
+  if (j.error) throw new Error(j.error);
   return j;
 }
-const enc = encodeURIComponent;
-const put = (range, values) => sheets(`/values/${enc(range)}?valueInputOption=RAW`, { method: 'PUT', body: JSON.stringify({ values }) });
-
-async function start(prompt) {
-  await getToken(prompt); localStorage.setItem('sid', SID);
-  await initSheets(); $('gate').classList.add('hide'); $('app').classList.remove('hide'); $('nav').classList.remove('hide'); $('who').textContent = 'Terhubung ke Google Sheets';
-  await load();
-}
-async function connect() {
-  const id = $('sid').value.trim().replace(/.*\/d\/([^/]+).*/, '$1');
-  if (!id) return ($('gmsg').innerHTML = '<span class=err>Isi ID spreadsheet</span>');
-  try { $('gmsg').textContent = 'Menghubungkan…'; SID = id; await start('consent'); } catch (e) { $('gmsg').innerHTML = `<span class=err>${esc(e.message)}</span>`; }
-}
-// Masuk otomatis bila spreadsheet sudah diketahui dan izin Google pernah diberikan; kalau gagal, tampilkan tombol masuk.
-async function autoStart() {
-  if (!SID) return;
-  $('sidrow').classList.add('hide'); $('gmsg').textContent = 'Menghubungkan otomatis…';
-  for (let n = 0; n < 40 && !window.google?.accounts; n++) await new Promise(r => setTimeout(r, 150));
-  try { await start(''); } catch (e) {
-    $('gmsg').innerHTML = '<span class=note>Klik tombol untuk masuk dengan Google.</span> <a href="#" onclick="$(\'sid\').classList.remove(\'hide\');return false">Ganti spreadsheet</a>';
-    $('sidrow').classList.remove('hide'); $('sid').classList.add('hide');
-  }
-}
-async function initSheets() {
-  const meta = await sheets('?fields=sheets.properties');
-  const have = Object.fromEntries(meta.sheets.map(s => [s.properties.title, s.properties.sheetId]));
-  const need = ['Database', 'Roster', 'Config'].filter(t => !(t in have));
-  if (need.length) await sheets(':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: need.map(title => ({ addSheet: { properties: { title } } })) }) });
-  const meta2 = await sheets('?fields=sheets.properties'); sheetIds = Object.fromEntries(meta2.sheets.map(s => [s.properties.title, s.properties.sheetId]));
-  const h = await sheets(`/values/${enc('Database!A1:I1')}`);
-  if (!h.values) await put('Database!A1:I1', [HEAD]);
-  const r = await sheets(`/values/${enc('Roster!A1:F2')}`);
-  if (!r.values && window.ROSTER_SEED.length) await saveRosterSheet(window.ROSTER_SEED);
-  const c = await sheets(`/values/${enc('Config!A1:B1')}`);
-  if (!c.values) await put('Config!A1:B1', [['targetTotal', 88400]]);
-}
 async function readAll() {
-  const [d, r, c] = await Promise.all([sheets(`/values/${enc('Database!A2:I')}?valueRenderOption=UNFORMATTED_VALUE`), sheets(`/values/${enc('Roster!A2:F')}?valueRenderOption=UNFORMATTED_VALUE`), sheets(`/values/${enc('Config!A1:B1')}?valueRenderOption=UNFORMATTED_VALUE`)]);
-  const rows = (d.values || []).map((v, i) => ({ row: i + 2, m: +v[0], y: +v[1], tanggal: L.fromDmy(v[2]), rm: String(v[3] ?? ''), plafon: +v[4] || 0, deb: +v[5] || 0, jenis: v[6] || '', kanca: v[7] || '', full: v[8] || '' })).filter(x => x.rm && x.tanggal.length === 10);
-  const roster = (r.values || []).map(v => ({ short: v[0], full: v[1] || '', kanca: v[2] || '', area: v[3] || '', target: +v[4] || 0, aktif: v[5] !== false && v[5] !== 'FALSE' }));
-  return { rows, roster, cfg: { targetTotal: +(c.values?.[0]?.[1]) || 88400 } };
+  const j = await gas('read');
+  const rows = j.rows.map((v, i) => ({ row: i + 2, m: +v[0], y: +v[1], tanggal: L.fromDmy(v[2]), rm: String(v[3] ?? ''), plafon: +v[4] || 0, deb: +v[5] || 0, jenis: v[6] || '', kanca: v[7] || '', full: v[8] || '' })).filter(x => x.rm && x.tanggal.length === 10);
+  const roster = j.roster.filter(v => v[0]).map(v => ({ short: v[0], full: v[1] || '', kanca: v[2] || '', area: v[3] || '', target: +v[4] || 0, aktif: v[5] !== false && v[5] !== 'FALSE' }));
+  return { rows, roster, cfg: { targetTotal: j.targetTotal || 88400 } };
 }
 const rowVals = r => [r.m, r.y, dmy(r.tanggal), r.rm, r.plafon, r.deb, r.jenis, r.kanca, r.full];
-const saveRosterSheet = async ro => { await sheets(`/values/${enc('Roster!A:F')}:clear`, { method: 'POST', body: '{}' }); await put('Roster!A1', [['short', 'full', 'kanca', 'area', 'target', 'aktif'], ...ro.map(r => [r.short, r.full, r.kanca, r.area || '', r.target || 0, r.aktif !== false])]); };
+const appendRows = async values => { for (let i = 0; i < values.length; i += 200) await gas('append', { values: values.slice(i, i + 200) }); };
+const saveRosterSheet = ro => gas('saveRoster', { values: ro.map(r => [r.short, r.full, r.kanca, r.area || '', r.target || 0, r.aktif !== false]) });
+async function enter() {
+  try { $('gmsg').textContent = 'Memuat…'; await load(); $('gate').classList.add('hide'); $('app').classList.remove('hide'); $('nav').classList.remove('hide'); $('who').textContent = 'Data: Google Sheets'; }
+  catch (e) { $('gmsg').innerHTML = `<span class=err>${esc(e.message)}</span>`; }
+}
 
 // ---------- UI ----------
 const TABS = { input: 'Catat', ring: 'Ringkasan', rekap: 'Rekap', roster: 'Roster', db: 'Database' };
 $('nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}" onclick="tab('${k}')">${v}</button>`).join('');
 function tab(k) { Object.keys(TABS).forEach(t => $('t-' + t).classList.toggle('hide', t !== k)); document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === k)); }
-$('tgl').value = $('rtgl').value = today; $('bln').value = today.slice(0, 7); $('bln').onchange = renderRing; $('sid').value = SID;
+$('tgl').value = $('rtgl').value = today; $('bln').value = today.slice(0, 7); $('bln').onchange = renderRing; 
 tab('input');
-autoStart();
 const monthRows = () => { const [y, m] = $('bln').value.split('-').map(Number); return S.rows.filter(r => r.y === y && r.m === m); };
 async function load() { S = await readAll(); renderRing(); drawRoster(); }
 function renderRing() {
@@ -89,7 +46,7 @@ function renderRing() {
 async function del(row) {
   if (!confirm('Hapus entri ini dari spreadsheet?')) return;
   await load(); // pastikan nomor baris terbaru
-  await sheets(':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: [{ deleteDimension: { range: { sheetId: sheetIds.Database, dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }] }) });
+  await gas('delete', { row });
   await load();
 }
 let rows = [];
@@ -110,7 +67,7 @@ async function save() {
       const last = [...S.rows].reverse().find(r => r.rm === it.rm);
       out.push(rowVals({ m, y, tanggal: t, rm: it.rm, plafon: +it.plafon, deb: +it.deb, jenis: it.jenis, kanca: last?.kanca || ro.kanca, full: last?.full || ro.full }));
     }
-    await sheets(`/values/${enc('Database!A1')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: 'POST', body: JSON.stringify({ values: out }) });
+    await appendRows(out);
     await load(); const s = L.summarize(S.rows.filter(r => r.y === y && r.m === m), S.roster, t), h = s.harian[t] || { deb: 0, os: 0 };
     $('msg').innerHTML = `<span class=ok>Tercatat ${out.length} baris. Total ${dmy(t)}: ${h.deb} Deb, ${rp(h.os)}. Kumulatif ${BULAN[m - 1]}: ${s.deb} Deb, ${rp(s.os)} (${nf(s.pct)}% dari target).</span>`;
     rows = []; $('txt').value = ''; drawPrev();
@@ -179,7 +136,7 @@ function pasteRoster() {
   S.roster = out; drawRoster(); $('rpaste').value = '';
 }
 const addRM = () => { S.roster.push({ short: 'Nama (Kode)', full: '', kanca: 'KC ', area: '', target: 0, aktif: true }); drawRoster(); };
-async function saveRoster() { S.cfg.targetTotal = +$('tt').value; await saveRosterSheet(S.roster); await put('Config!A1:B1', [['targetTotal', S.cfg.targetTotal]]); drawRoster(); alert('Roster tersimpan di spreadsheet'); }
+async function saveRoster() { S.cfg.targetTotal = +$('tt').value; await saveRosterSheet(S.roster); await gas('setTarget', { value: S.cfg.targetTotal }); drawRoster(); alert('Roster tersimpan di spreadsheet'); }
 
 // ---------- xlsx ----------
 async function imp() {
@@ -193,7 +150,7 @@ async function imp() {
       const r = { m: +v[0], y: +v[1], tanggal: d.toISOString().slice(0, 10), rm: String(v[3]), plafon: +v[4], deb: +v[5], jenis: v[6], kanca: v[7], full: v[8] };
       if (!have.has(key(r))) add.push(rowVals(r));
     }
-    if (add.length) await sheets(`/values/${enc('Database!A1')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: 'POST', body: JSON.stringify({ values: add }) });
+    if (add.length) await appendRows(add);
     $('imsg').innerHTML = ` <span class=ok>${add.length} baris ditambahkan, ${data.length - add.length} dilewati (sudah ada)</span>`; await load();
   } catch (e) { $('imsg').innerHTML = ` <span class=err>${esc(e.message)}</span>`; }
 }
