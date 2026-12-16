@@ -1,5 +1,6 @@
 <!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rekap Harian KPR RO Medan</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#003f87"><link rel="icon" href="assets/icon-192.png"><link rel="apple-touch-icon" href="assets/icon-192.png">
 <script src="config.js?v=3"></script><script src="roster-seed.js?v=3"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
@@ -44,4 +45,5 @@ pre{background:#0f1b2b;color:#e8f0fb;padding:12px;border-radius:8px;white-space:
  <input type="file" id="imp" accept=".xlsx" onchange="imp()"> <span id="imsg"></span><div class="row" style="margin-top:10px"><button class="s" onclick="expXlsx()">Unduh bulan terpilih (.xlsx)</button></div></div>
 </section>
 </div></main>
-<script src="logic.js?v=4"></script><script src="app.js?v=4"></script></html>
+<script src="logic.js?v=4"></script><script src="app.js?v=4"></script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");</script></html>

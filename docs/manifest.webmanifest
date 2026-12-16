@@ -1,0 +1,14 @@
+{
+  "name": "Rekap Harian KPR RO Medan",
+  "short_name": "Rekap KPR",
+  "description": "Rekap harian disburse KPR RO Medan",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6fa",
+  "theme_color": "#003f87",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
