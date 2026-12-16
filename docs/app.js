@@ -3,7 +3,7 @@ const { nf, rp, dmy, esc, BULAN } = L;
 L.setAssets({ dan: new URL('assets/danantara.png', location.href).href, bri: new URL('assets/bri_kpr.png', location.href).href });
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 const HEAD = ['BLN', 'THN', 'Tanggal', 'Nama RM', 'Plafon', 'Deb', 'Jenis', 'kanca', 'Nama RM full'];
-let token = null, tokenClient, SID = localStorage.getItem('sid') || '', sheetIds = {};
+let token = null, tokenClient, SID = localStorage.getItem('sid') || window.APP_CONFIG.spreadsheetId || '', pendingRej = null, sheetIds = {};
 let S = { rows: [], roster: [], cfg: { targetTotal: 88400 } }, prevRows = [];
 const today = new Date().toISOString().slice(0, 10);
 
@@ -13,8 +13,9 @@ function getToken(prompt = '') {
     if (!window.google?.accounts) return rej(new Error('Library Google belum termuat, coba lagi'));
     const cid = window.APP_CONFIG.clientId;
     if (!cid || cid.startsWith('ISI_')) return rej(new Error('Client ID belum diisi di config.js'));
-    tokenClient = tokenClient || google.accounts.oauth2.initTokenClient({ client_id: cid, scope: SCOPE, callback: () => {} });
-    tokenClient.callback = r => (r.error ? rej(new Error(r.error)) : (token = r.access_token, res(token)));
+    tokenClient = tokenClient || google.accounts.oauth2.initTokenClient({ client_id: cid, scope: SCOPE, callback: () => {}, error_callback: e => pendingRej && pendingRej(new Error(e.type || 'login_gagal')) });
+    pendingRej = rej; const t = setTimeout(() => rej(new Error('timeout')), prompt === '' ? 8000 : 120000);
+    tokenClient.callback = r => { clearTimeout(t); r.error ? rej(new Error(r.error)) : (token = r.access_token, res(token)); };
     tokenClient.requestAccessToken({ prompt });
   });
 }
@@ -28,14 +29,25 @@ async function sheets(path, opt = {}, retry = true) {
 const enc = encodeURIComponent;
 const put = (range, values) => sheets(`/values/${enc(range)}?valueInputOption=RAW`, { method: 'PUT', body: JSON.stringify({ values }) });
 
+async function start(prompt) {
+  await getToken(prompt); localStorage.setItem('sid', SID);
+  await initSheets(); $('gate').classList.add('hide'); $('app').classList.remove('hide'); $('nav').classList.remove('hide'); $('who').textContent = 'Terhubung ke Google Sheets';
+  await load();
+}
 async function connect() {
   const id = $('sid').value.trim().replace(/.*\/d\/([^/]+).*/, '$1');
   if (!id) return ($('gmsg').innerHTML = '<span class=err>Isi ID spreadsheet</span>');
-  try {
-    $('gmsg').textContent = 'Menghubungkan…'; SID = id; await getToken('consent'); localStorage.setItem('sid', SID);
-    await initSheets(); $('gate').classList.add('hide'); $('app').classList.remove('hide'); $('nav').classList.remove('hide'); $('who').textContent = 'Terhubung ke Google Sheets';
-    await load();
-  } catch (e) { $('gmsg').innerHTML = `<span class=err>${esc(e.message)}</span>`; }
+  try { $('gmsg').textContent = 'Menghubungkan…'; SID = id; await start('consent'); } catch (e) { $('gmsg').innerHTML = `<span class=err>${esc(e.message)}</span>`; }
+}
+// Masuk otomatis bila spreadsheet sudah diketahui dan izin Google pernah diberikan; kalau gagal, tampilkan tombol masuk.
+async function autoStart() {
+  if (!SID) return;
+  $('sidrow').classList.add('hide'); $('gmsg').textContent = 'Menghubungkan otomatis…';
+  for (let n = 0; n < 40 && !window.google?.accounts; n++) await new Promise(r => setTimeout(r, 150));
+  try { await start(''); } catch (e) {
+    $('gmsg').innerHTML = '<span class=note>Klik tombol untuk masuk dengan Google.</span> <a href="#" onclick="$(\'sid\').classList.remove(\'hide\');return false">Ganti spreadsheet</a>';
+    $('sidrow').classList.remove('hide'); $('sid').classList.add('hide');
+  }
 }
 async function initSheets() {
   const meta = await sheets('?fields=sheets.properties');
@@ -65,6 +77,7 @@ $('nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}"
 function tab(k) { Object.keys(TABS).forEach(t => $('t-' + t).classList.toggle('hide', t !== k)); document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === k)); }
 $('tgl').value = $('rtgl').value = today; $('bln').value = today.slice(0, 7); $('bln').onchange = renderRing; $('sid').value = SID;
 tab('input');
+autoStart();
 const monthRows = () => { const [y, m] = $('bln').value.split('-').map(Number); return S.rows.filter(r => r.y === y && r.m === m); };
 async function load() { S = await readAll(); renderRing(); drawRoster(); }
 function renderRing() {
