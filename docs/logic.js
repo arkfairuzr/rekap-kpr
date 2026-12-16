@@ -1,0 +1,203 @@
+// Logika murni (tanpa DOM/jaringan): jalan di browser dan di Node untuk pengujian.
+(function (root) {
+const BULAN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+const nf = (n, d = 2) => Number(n).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+const rp = jt => { jt = Math.round(jt * 100) / 100; return jt < 1000 ? `Rp${nf(jt)} Jt` : `Rp${nf(jt / 1000)} M`; };
+const pct = (v, d = 2) => `${nf(v, d)}%`;
+const pk = k => { const [y, m, d] = k.split('-').map(Number); return { y, m, d }; };
+const tglPanjang = k => { const { y, m, d } = pk(k); return `${d} ${BULAN[m - 1]} ${y}`; };
+const tglPendek = k => { const { m, d } = pk(k); return `${d}${BULAN[m - 1]}`; };
+const dmy = k => k.split('-').reverse().join('/');
+const fromDmy = s => { const [d, m, y] = String(s).split('/').map(Number); return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
+function salam(now = new Date()) {
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).format(now)) % 24;
+  return h < 11 ? 'Pagi' : h < 15 ? 'Siang' : h < 18 ? 'Sore' : 'Malam';
+}
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- Parser ----------
+const JENIS = ['kprs', 'tier 1', 'tier 2', 'tier 3', 'Secondary / Take Over / Top Up'];
+const SEC = /\b(secondary|second|sec|take\s*over|takeover|to|top\s*up|topup|refinancing|refi)\b/i;
+function parseNumber(tok) {
+  let t = tok.replace(/^rp\.?/i, '');
+  if (t.includes('.') && t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (t.includes(',')) t = t.replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  const n = Number(t); return Number.isFinite(n) ? n : NaN;
+}
+function kprsMultiple(n) { for (let k = 1; k <= 60; k++) { const a = n / k; if (a >= 157 && a < 161) return k; } return 0; }
+function matchRM(tokens, roster) {
+  const first = tokens[0].toLowerCase(), act = roster.filter(r => r.aktif !== false);
+  let c = act.filter(r => r.short.split(' ')[0].toLowerCase() === first);
+  if (!c.length) c = act.filter(r => r.short.toLowerCase().startsWith(first) || r.full.toLowerCase().split(' ')[0] === first);
+  if (c.length > 1 && tokens[1]) {
+    const s = tokens[1].toLowerCase().replace(/[()]/g, '');
+    const n = c.filter(r => (r.short.match(/\((.*?)\)/)?.[1] || '').toLowerCase() === s || r.kanca.toLowerCase().includes(s));
+    if (n.length) c = n;
+  }
+  return c;
+}
+function parseLine(line, roster) {
+  const raw = line.trim(); if (!raw) return null;
+  const o = { raw, rm: null, plafon: null, deb: null, jenis: null, catatan: [], ok: false };
+  const tokens = raw.replace(/[;|]/g, ' ').split(/\s+/), c = matchRM(tokens, roster);
+  if (c.length === 1) o.rm = c[0].short; else o.catatan.push(c.length ? 'RM ambigu, pilih salah satu' : 'RM tidak dikenali');
+  let rest = raw.slice(raw.indexOf(tokens[0]) + tokens[0].length);
+  let m = rest.match(/(\d+)\s*deb\b/i) || rest.match(/\bdeb\s*[:=]?\s*(\d+)/i) || rest.match(/\bx\s*(\d+)\b/i);
+  if (m) { o.deb = Number(m[1]); rest = rest.replace(m[0], ' '); }
+  const tier = rest.match(/\btier\s*([123])\b/i);
+  if (tier) { o.jenis = `tier ${tier[1]}`; rest = rest.replace(tier[0], ' '); }
+  else if (/\bkprs\b/i.test(rest)) { o.jenis = 'kprs'; rest = rest.replace(/\bkprs\b/i, ' '); }
+  else if (SEC.test(rest)) { o.jenis = JENIS[4]; rest = rest.replace(SEC, ' '); }
+  const nums = [...rest.matchAll(/(?:rp\.?)?\d[\d.,]*/gi)].map(x => parseNumber(x[0])).filter(n => !isNaN(n));
+  if (nums.length) o.plafon = nums[nums.length - 1]; else o.catatan.push('Nominal tidak ditemukan');
+  if (o.plafon != null) {
+    if (!o.jenis) { const k = kprsMultiple(o.plafon); if (k) { o.jenis = 'kprs'; if (o.deb == null) o.deb = k; o.catatan.push(`Dibaca KPRS ×${k}`); } else o.catatan.push('Jenis tidak jelas, pilih jenis'); }
+    if (o.deb == null && o.jenis) o.deb = 1;
+  }
+  o.ok = !!(o.rm && o.plafon != null && o.jenis && o.deb); return o;
+}
+const parseText = (t, roster) => t.split(/\r?\n/).map(l => parseLine(l, roster)).filter(Boolean);
+
+// ---------- Agregasi ----------
+const kuadran = p => (p > 105 ? 1 : p >= 100 ? 2 : p >= 50 ? 3 : 4);
+const AREA_NAME = { 1: 'MEDAN', 2: 'PEMATANG SIANTAR', 3: 'LUBUK PAKAM', 4: 'PADANG SIDEMPUAN' };
+const AREA_BY_KANCA = { 'KC Medan Iskandar Muda': 1, 'KC Medan Putri Hijau': 1, 'KC Medan Sisingamangaraja': 1, 'KC Pematang Siantar': 2, 'KC Rantau Prapat': 2, 'KC Kabanjahe': 2, 'KC Binjai': 3, 'KC Lubuk Pakam': 3, 'KC Kisaran': 3, 'KC Tebing Tinggi': 3, 'KC Stabat': 3, 'KC Sibolga': 4, 'KC Gunung Sitoli': 4 };
+const KANCA_ORDER = ['KC Lubuk Pakam', 'KC Tebing Tinggi', 'KC Medan Putri Hijau', 'KC Pematang Siantar', 'KC Medan Iskandar Muda', 'KC Rantau Prapat', 'KC Stabat', 'KC Kisaran', 'KC Medan Sisingamangaraja', 'KC Binjai', 'KC Kabanjahe', 'KC Gunung Sitoli', 'KC Sibolga'];
+const jkey = j => { const s = String(j || '').trim().toLowerCase(); return s === 'tier 1' ? 't1' : s === 'tier 2' ? 't2' : s === 'tier 3' ? 't3' : s === 'kprs' ? 'kprs' : 'sec'; };
+function agg(list) {
+  const a = { rm: list.length, os: 0, deb: 0, target: 0, osDay: 0, debDay: 0, t1: 0, t2: 0, t3: 0, kprs: 0, sec: 0, k: [0, 0, 0, 0], tr: 0, g: { o: { rm: 0, os: 0, deb: 0 }, p: { rm: 0, os: 0, deb: 0 }, u: { rm: 0, os: 0, deb: 0 } } };
+  list.forEach(r => {
+    ['os', 'deb', 'osDay', 'debDay', 't1', 't2', 't3', 'kprs', 'sec'].forEach(f => (a[f] += r[f]));
+    a.target += r.target || 0; a.k[r.k - 1]++; if (r.k === 4 && r.deb === 0) a.tr++;
+    const g = a.g[r.k === 1 ? 'o' : r.k === 2 ? 'p' : 'u']; g.rm++; g.os += r.os; g.deb += r.deb;
+  });
+  a.pct = a.target > 0 ? a.os / a.target * 100 : 0; return a;
+}
+function summarize(rows, roster, upto) {
+  const used = rows.filter(r => !upto || r.tanggal <= upto), act = roster.filter(r => r.aktif !== false);
+  const perRM = act.map((r, ix) => {
+    const mine = used.filter(x => (x.full && r.full ? x.full === r.full : x.rm === r.short)), day = upto ? mine.filter(x => x.tanggal === upto) : [];
+    const o = { t1: 0, t2: 0, t3: 0, kprs: 0, sec: 0 }; mine.forEach(x => (o[jkey(x.jenis)] += x.plafon));
+    const os = mine.reduce((s, x) => s + x.plafon, 0), p = r.target > 0 ? os / r.target * 100 : 0, m = String(r.area || '').match(/\d/);
+    return { ...r, ix, areaKey: m ? Number(m[0]) : AREA_BY_KANCA[r.kanca] || 0, ...o, os, deb: mine.reduce((s, x) => s + x.deb, 0), osDay: day.reduce((s, x) => s + x.plafon, 0), debDay: day.reduce((s, x) => s + x.deb, 0), pct: p, k: kuadran(p) };
+  });
+  const byPct = (a, b) => b.pct - a.pct || b.os - a.os || a.ix - b.ix;
+  const km = new Map(); perRM.forEach(r => (km.get(r.kanca) || km.set(r.kanca, []).get(r.kanca)).push(r));
+  const perKanca = [...km].map(([kanca, l]) => ({ kanca, ...agg(l) }));
+  const am = new Map(); perRM.forEach(r => (am.get(r.areaKey) || am.set(r.areaKey, []).get(r.areaKey)).push(r));
+  const perArea = [...am].sort((a, b) => a[0] - b[0]).map(([key, l]) => ({ key, name: AREA_NAME[key] || '-', rms: [...l].sort(byPct), ...agg(l) }));
+  const harian = {}; used.forEach(x => { const h = harian[x.tanggal] = harian[x.tanggal] || { baris: 0, deb: 0, os: 0 }; h.baris++; h.deb += x.deb; h.os += x.plafon; });
+  const tot = agg(perRM);
+  return { perRM, perKanca, perArea, tot, byPct, os: tot.os, deb: tot.deb, target: tot.target, pct: tot.pct, kuadran: tot.k, harian, jumlahRM: act.length };
+}
+function baseline(rows, roster, y, m) {
+  const [py, pm] = m === 1 ? [y - 1, 12] : [y, m - 1];
+  const prev = rows.filter(r => r.y === py && r.m === pm); if (!prev.length) return null;
+  const s = summarize(prev, roster); return { label: `${BP[pm - 1]}'${String(py).slice(2)}`, kuadran: s.kuadran };
+}
+
+// ---------- Caption (ubah di sini bila format panduan berbeda) ----------
+const sh = r => r.short.replace(/\s*\(.*\)/, '') + ' (' + r.kanca.replace(/^KC\s+/, '') + ')';
+const KLAB = ['Kuadran 1 (>105%)', 'Kuadran 2 (100–104,99%)', 'Kuadran 3 (50–99,99%)', 'Kuadran 4 (<50%)'];
+function caption1(s, tgl, now) {
+  const asc = [...s.perRM].sort((a, b) => a.pct - b.pct || a.os - b.os).slice(0, 10), nol = asc.filter(r => r.pct === 0).length, o = [];
+  o.push(`Selamat ${salam(now)}, berikut Rekap Harian KPR RO Medan posisi ${tglPanjang(tgl)}`, '', `Total Disburse: ${rp(s.os)} (${s.deb} Deb)`, `Pencapaian: ${pct(s.pct)} dari target ${rp(s.target)}`, '');
+  if (nol > 5) o.push(`RM dengan Kuadran 4 : ${nol} RM masih di 0% pencapaian`);
+  else { o.push('RM dengan Kuadran 4 :'); asc.filter(r => r.k === 4).forEach((r, i) => o.push(`${i + 1}. ${sh(r)} - ${rp(r.os)} (${pct(r.pct)})`)); }
+  o.push('', 'Pencapaian tertinggi :');
+  [...s.perRM].sort((a, b) => b.pct - a.pct || b.os - a.os).slice(0, 4).forEach((r, i) => o.push(`${i + 1}. ${sh(r)} - ${rp(r.os)} (${pct(r.pct)})`));
+  return o.join('\n');
+}
+function caption2(s, tgl, base) {
+  const o = [`Produktivitas RM KPR RO Medan posisi ${tglPanjang(tgl)}`, ''];
+  s.kuadran.forEach((n, i) => { const d = base ? n - base.kuadran[i] : null; o.push(`${KLAB[i]}: ${n} RM${d == null ? '' : ` (${d > 0 ? '+' : ''}${d} vs ${base.label})`}`); });
+  const bp = base ? base.kuadran[0] + base.kuadran[1] : null;
+  o.push('', `RM produktif (K1+K2): ${s.kuadran[0] + s.kuadran[1]} dari ${s.jumlahRM} RM${bp == null ? '' : ` (${base.label}: ${bp})`}`, `RM belum realisasi (0 Deb): ${s.perRM.filter(r => r.deb === 0).length} RM`);
+  return o.join('\n');
+}
+
+// ---------- HTML gambar/PDF (meniru format laporan lama) ----------
+let ASSETS = { dan: 'assets/danantara.png', bri: 'assets/bri_kpr.png' };
+const setAssets = a => { ASSETS = { ...ASSETS, ...a }; };
+const KBG = { 1: '#a8ecf6', 2: '#7dfcb0', 3: '#ffff99', 4: '#ffa9a9' }, KTX = { 1: '#0b8a9c', 2: '#0b7a3a', 3: '#8a7a00', 4: '#d12d2d' };
+const CSS = `@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+*{box-sizing:border-box}body{margin:0}.wrap{width:1000px;background:#fff;font-family:Inter,'Segoe UI',Arial,sans-serif;color:#111;padding-bottom:6px}
+.hdr{display:flex;align-items:center;height:62px;padding:0 14px;border-bottom:3px solid #e4e6ea;margin-bottom:8px}.hdr .dan{height:46px}.hdr .sep{width:1px;height:46px;background:#cfd3d8;margin:0 14px}
+.hdr h1{margin:0;font-size:21px;font-weight:700;color:#2f6fdc}.hdr .bri{height:44px;margin-left:auto}
+.band{background:#17589b;color:#fff;text-align:center;font-size:21px;font-weight:700;padding:11px 0;margin:-8px 0 0}
+table.t{border-collapse:collapse;width:100%;font-size:12.5px;table-layout:auto}table.t th{background:#1f6bbd;color:#fff;border:1px solid #8fb4de;font-weight:600;padding:4px 5px;text-align:center;line-height:1.25}
+table.t td{border:1px solid #8fb4de;padding:5px 6px;text-align:center;background:#fff;white-space:nowrap}table.t tr.alt td{background:#dce9f7}table.t td.l{text-align:left;font-weight:600}
+table.t tr.tot td{background:#d4d4d4;font-weight:700}table.t tr.gt td{background:#1a4f94;color:#fff;font-weight:700}table.t th.s2{background:#2b7bd0}table.t th.s3{background:#3a87d8}
+table.t td.pc{font-weight:700}table.t th{white-space:nowrap}
+h2.big{font-size:34px;margin:12px 16px 0;font-weight:700}p.pos{color:#2f6fdc;font-size:20px;font-weight:700;margin:0 16px 10px}
+table.q{border-collapse:collapse;font-size:12.5px;margin:18px 12px 0;width:440px}table.q th{background:#1f6bbd;color:#fff;border:1px solid #8fb4de;padding:3px}table.q td{border:1px solid #8fb4de;padding:5px 8px;text-align:center}table.q td.l{text-align:left;font-weight:600}table.q tr.tot td{background:#d4d4d4;font-weight:700}
+.note{color:#2f6fdc;font-weight:700;font-size:14px;margin:14px 12px 0;line-height:1.7}
+table.p{border-collapse:collapse;width:100%;font-size:11.5px}table.p th,table.p td{border:1px solid #8aa0bd;padding:5px 3px;text-align:center;white-space:nowrap}table.p th{color:#fff;font-weight:600;line-height:1.25}
+table.p td.l{text-align:left}table.p tr.gt td{background:#1a4f94!important;color:#fff;font-weight:700}`;
+const PRINT_CSS = '';
+const BP = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const I = n => (Math.round(n) ? Math.round(n).toLocaleString('en-US') : '-');
+const GAP = n => { const r = Math.round(n); return r === 0 ? '-' : r < 0 ? `(${Math.abs(r).toLocaleString('en-US')})` : r.toLocaleString('en-US'); };
+const P2 = v => v.toFixed(2) + '%';
+const D = n => (n ? n : '-');
+const dShort = t => { const { y, m, d } = pk(t); return `${d} ${BP[m - 1]}'${String(y).slice(2)}`; };
+const mShort = t => { const { y, m } = pk(t); return `${BP[m - 1]}'${String(y).slice(2)}`; };
+const hdr = title => `<div class="hdr"><img class="dan" src="${ASSETS.dan}"><span class="sep"></span><h1>${esc(title)}</h1><img class="bri" src="${ASSETS.bri}"></div>`;
+const wrap = inner => `<div class="wrap">${inner}</div>`;
+
+function kancaTable(s, t) {
+  const rows = [...s.perKanca].sort((a, b) => b.pct - a.pct || b.os - a.os), T = s.tot;
+  const body = rows.map((k, i) => `<tr class="${i % 2 ? 'alt' : ''}"><td>${i + 1}</td><td class="l">${esc(k.kanca)}</td><td>${k.rm}</td><td>${I(k.osDay)}</td><td>${I(k.t1 + k.t2 + k.t3)}</td><td>${I(k.kprs)}</td><td>${I(k.sec)}</td><td>${D(k.deb)}</td><td>${I(k.os)}</td><td>${I(k.target)}</td><td>${GAP(k.target - k.os)}</td><td class="pc" style="background:${KBG[kuadran(k.pct)]};color:${KTX[kuadran(k.pct)]}">${P2(k.pct)}</td></tr>`).join('');
+  return `<table class="t"><tr><th rowspan="2">No</th><th rowspan="2">Kantor Cabang</th><th rowspan="2">Jumlah<br>RM</th><th rowspan="2">Disbursed KPR<br>${dShort(t)}</th><th colspan="5" class="s2">Total Realisasi ${mShort(t)}</th><th rowspan="2">TARGET</th><th rowspan="2">GAP</th><th rowspan="2">%Penc.</th></tr>
+  <tr><th class="s3">Primary</th><th class="s3">FLPP</th><th class="s3">Secondary</th><th class="s3">Deb</th><th class="s3">Total</th></tr>${body}
+  <tr class="gt"><td></td><td class="l">GRAND TOTAL</td><td>${T.rm}</td><td>${I(T.osDay)}</td><td>${I(T.t1 + T.t2 + T.t3)}</td><td>${I(T.kprs)}</td><td>${I(T.sec)}</td><td>${T.deb}</td><td>${I(T.os)}</td><td>${I(T.target)}</td><td>${GAP(T.target - T.os)}</td><td>${P2(T.pct)}</td></tr></table>`;
+}
+const rpct = v => nf(v, 2) + '%', ratas = g => (g.deb ? I(g.os / g.deb) : '-');
+function produktifTable(s, t) {
+  const ord = k => { const i = KANCA_ORDER.indexOf(k.kanca); return i < 0 ? 99 : i; };
+  const rows = [...s.perKanca].sort((a, b) => ord(a) - ord(b) || a.kanca.localeCompare(b.kanca));
+  const cells = a => {
+    const grp = (g, c) => `<td class="${c}">${D(g.rm)}</td><td class="${c}">${rpct(a.rm ? g.rm / a.rm * 100 : 0)}</td><td class="${c}">${ratas(g)}</td>`;
+    return `<td class="g">${D(a.k[0])}</td><td class="g">${D(a.k[1])}</td><td class="g">${D(a.k[2])}</td><td class="g">${D(a.k[3] - a.tr)}</td><td class="g">${D(a.tr)}</td>${grp(a.g.o, 'o')}${grp(a.g.p, 'pf')}${grp(a.g.u, 'u')}`;
+  };
+  const T = s.tot, mm = pk(t);
+  return `<style>table.p td.o{background:#dbe8f7}table.p td.pf{background:#e1f1e3}table.p td.u{background:#fbdcdc}table.p td.g{background:#fff}table.p tr.alt td.g{background:#eaf0f9}</style>
+  <table class="p"><tr><th rowspan="4" style="background:#1f3864">KANTOR<br>CABANG</th><th rowspan="4" style="background:#1f3864">JML<br>RM</th><th colspan="14" style="background:#1f3864">KELOMPOK KINERJA RM KPR 1 - ${mm.d} ${BULAN[mm.m - 1].toUpperCase()} ${String(mm.y).slice(2)}</th></tr>
+  <tr><th colspan="5" style="background:#73809b">KELOMPOK KINERJA RM</th><th colspan="3" style="background:#4f86cc">OUTPERFORMED</th><th colspan="3" style="background:#48a259">PERFORMED</th><th colspan="3" style="background:#d6403d">UNDERPERFORMED</th></tr>
+  <tr><th rowspan="2" style="background:#73809b">Outperformed</th><th rowspan="2" style="background:#73809b">Performed</th><th colspan="3" style="background:#73809b">Underperformed</th>${['#6c9bd6', '#62b56f', '#dd5a56'].map(c => ['RM', '%', 'Ratas/RM'].map(x => `<th rowspan="2" style="background:${c}">${x}</th>`).join('')).join('')}</tr>
+  <tr><th style="background:#8590a8">3</th><th style="background:#8590a8">4</th><th style="background:#8590a8">Tidak<br>Real</th></tr>
+  ${rows.map((k, i) => `<tr class="${i % 2 ? 'alt' : ''}"><td class="l" style="background:${i % 2 ? '#eaf0f9' : '#fff'}">${esc(k.kanca)}</td><td style="background:${i % 2 ? '#eaf0f9' : '#fff'};font-weight:700">${k.rm}</td>${cells(k)}</tr>`).join('')}
+  <tr class="gt"><td class="l">GRAND TOTAL</td><td>${T.rm}</td>${cells(T).replace(/class="[a-z]+"/g, '')}</tr></table>`;
+}
+
+function rmTable(list, tot, t) {
+  const body = list.map((r, i) => `<tr class="${i % 2 ? 'alt' : ''}"><td>${i + 1}</td><td class="l">${esc(r.kanca)}</td><td class="l">${esc(r.full)}</td><td>${D(r.debDay)}</td><td>${I(r.osDay)}</td><td>${I(r.t1)}</td><td>${I(r.t2)}</td><td>${I(r.t3)}</td><td>${I(r.kprs)}</td><td>${I(r.sec)}</td><td>${D(r.deb)}</td><td>${I(r.os)}</td><td class="pc" style="background:${KBG[r.k]}">${P2(r.pct)}</td><td class="pc" style="background:${KBG[r.k]}">${r.k}</td></tr>`).join('');
+  return `<table class="t"><tr><th rowspan="3">No</th><th rowspan="3">Kantor Cabang</th><th rowspan="3">Nama RM</th><th rowspan="3" colspan="2">Disbursed KPR<br>${dShort(t)}</th><th colspan="5" class="s2">Total Realisasi ${mShort(t)}</th><th rowspan="3" colspan="2">Disbursed KPR<br>s.d ${dShort(t)}</th><th rowspan="3">Pencapaian<br>Target</th><th rowspan="3">Kuadran<br>RM</th></tr>
+  <tr><th colspan="3" class="s2">KPR</th><th rowspan="2" class="s2">KPRS</th><th rowspan="2" class="s2">Secondary /<br>Take Over /<br>Top Up</th></tr><tr><th class="s3">Tier 1</th><th class="s3">Tier 2</th><th class="s3">Tier 3</th></tr>${body}
+  <tr class="tot"><td></td><td></td><td></td><td>${D(tot.debDay)}</td><td>${I(tot.osDay)}</td><td>${I(tot.t1)}</td><td>${I(tot.t2)}</td><td>${I(tot.t3)}</td><td>${I(tot.kprs)}</td><td>${I(tot.sec)}</td><td>${D(tot.deb)}</td><td>${I(tot.os)}</td><td>${P2(tot.pct)}</td><td></td></tr></table>`;
+}
+function quadBlock(s, t, base) {
+  const lab = ['K1 (>105%)', 'K2 (100-104.99%)', 'K3 (50-99.99%)', 'K4 (<50%)'], now = `${BP[pk(t).m - 1]}'${String(pk(t).y).slice(2)}`;
+  const dcol = (i, d) => (d === 0 ? '#111' : (i < 2 ? d > 0 : d < 0) ? '#0a9a3a' : '#d11');
+  let rows = lab.map((l, i) => { const b = base ? base.kuadran[i] : '-', d = base ? s.kuadran[i] - b : null; return `<tr><td class="l" style="background:${KBG[i + 1]}">${l}</td><td>${b}</td><td>${s.kuadran[i]}</td><td style="color:${d == null ? '#111' : dcol(i, d)}">${d == null ? '-' : d > 0 ? '+' + d : d}</td></tr>`; }).join('');
+  const bt = base ? base.kuadran.reduce((a, b) => a + b, 0) : '-';
+  rows += `<tr class="tot"><td>TOTAL</td><td>${bt}</td><td>${s.jumlahRM}</td><td>${base ? s.jumlahRM - bt : '-'}</td></tr>`;
+  let note = '';
+  if (base) {
+    const bp = base.kuadran[0] + base.kuadran[1], cp = s.kuadran[0] + s.kuadran[1], n = s.jumlahRM, kur = bp - cp;
+    note = `<div class="note">${base.label} Produktif: ${bp}/${n} (${(bp / n * 100).toFixed(1)}%) &nbsp;|&nbsp; ${now} Produktif: ${cp}/${n} (${(cp / n * 100).toFixed(1)}%) &nbsp;|&nbsp; ${kur > 0 ? 'Kurang: ' + kur : 'Lebih: ' + Math.abs(kur)} RM<br>${kur > 0 ? `Masih kurang ${kur} RM produktif untuk menyamai ${base.label}, perlu dorongan ekstra.` : `Sudah menyamai/melampaui ${base.label}, pertahankan momentum.`}</div>`;
+  }
+  return `<table class="q"><tr><th>Kuadran RM</th><th>${base ? base.label : '-'}</th><th>${now} (s.d ${pk(t).d})</th><th>Delta</th></tr>${rows}</table>${note}`;
+}
+const html = {
+  kanca: (s, t) => wrap(hdr(`Rekap All Kantor Cabang ${tglPanjang(t)}`) + kancaTable(s, t)),
+  produktif: (s, t) => wrap(hdr('Produktivitas RM KPR All - BO Medan') + `<h2 class="big">Produktivitas RM KPR All</h2><p class="pos">Posisi s.d ${tglPanjang(t)}</p>` + produktifTable(s, t)),
+  // Satu bagian per halaman PDF: ringkasan semua RM, lalu satu halaman per area.
+  sections: (s, t, base) => [wrap(hdr(`Disb KPR posisi ${tglPanjang(t)}`) + rmTable([...s.perRM].sort(s.byPct), s.tot, t) + quadBlock(s, t, base))]
+    .concat(s.perArea.filter(a => a.key).map(a => wrap(hdr(`Disb KPR AREA ${a.key} / ${a.name}`) + `<div class="band">AREA ${a.key}/${a.name}</div>` + rmTable(a.rms, a, t)))),
+  belum: (s, t) => { const g = {}; s.perRM.filter(r => r.deb === 0).forEach(r => (g[r.kanca] = g[r.kanca] || []).push(r)); return wrap(hdr(`RM Belum Real posisi ${tglPanjang(t)}`) + Object.entries(g).sort().map(([k, l]) => `<h3 style="margin:12px 16px 4px;color:#17589b">${esc(k)} (${l.length})</h3><table class="t" style="width:calc(100% - 32px);margin:0 16px">${l.map((r, i) => `<tr class="${i % 2 ? 'alt' : ''}"><td class="l">${esc(r.full)}</td><td>${I(r.target || 0)}</td></tr>`).join('')}</table>`).join('') || '<p style="margin:16px">Semua RM sudah realisasi.</p>'); },
+};
+const api = { BULAN, nf, rp, pct, tglPanjang, tglPendek, dmy, fromDmy, esc, JENIS, parseText, parseNumber, kprsMultiple, summarize, baseline, kuadran, caption1, caption2, html, CSS, PRINT_CSS, setAssets, AREA_BY_KANCA };
+if (typeof module !== 'undefined') module.exports = api; else root.L = api;
+})(typeof window !== 'undefined' ? window : globalThis);

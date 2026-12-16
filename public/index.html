@@ -1,0 +1,77 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rekap Harian KPR RO Medan</title>
+<style>
+:root{--b:#003f87;--l:#e3e8ee}*{box-sizing:border-box}body{margin:0;font:14px 'Segoe UI',Arial,sans-serif;background:#f3f6fa;color:#1c2733}
+header{background:var(--b);color:#fff;padding:12px 24px;display:flex;gap:24px;align-items:center}header h1{font-size:17px;margin:0}
+nav button{background:none;border:0;color:#cfe0f7;padding:8px 12px;font-size:14px;cursor:pointer;border-radius:6px}nav button.on{background:#fff;color:var(--b);font-weight:600}
+main{max-width:1150px;margin:18px auto;padding:0 16px}.card{background:#fff;border:1px solid var(--l);border-radius:10px;padding:16px;margin-bottom:14px}
+h2{margin:0 0 10px;font-size:16px;color:var(--b)}textarea{width:100%;height:130px;font:13px Consolas,monospace;padding:8px;border:1px solid #c5d0dc;border-radius:6px}
+input,select{font:inherit;padding:5px 7px;border:1px solid #c5d0dc;border-radius:6px}button.p{background:var(--b);color:#fff;border:0;padding:8px 14px;border-radius:6px;cursor:pointer;font:inherit}button.s{background:#fff;border:1px solid #c5d0dc;padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit}
+table{border-collapse:collapse;width:100%}th{text-align:left;background:#eef2f7;padding:6px 8px;font-size:12px}td{padding:4px 6px;border-bottom:1px solid var(--l)}td input,td select{width:100%}
+.r{text-align:right}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.warn{color:#b45309}.err{color:#c0392b}.ok{color:#1b8a4b}.hide{display:none}
+.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.kpi div{background:#eef2f7;border-radius:8px;padding:10px}.kpi b{display:block;font-size:19px;color:var(--b)}
+pre{background:#0f1b2b;color:#e8f0fb;padding:12px;border-radius:8px;white-space:pre-wrap;margin:6px 0}.note{font-size:12px;color:#5b6b7b}
+</style>
+<header><h1>Rekap Harian KPR RO Medan</h1><nav id="nav"></nav></header>
+<main>
+<section id="t-input">
+ <div class="card"><h2>Catat entri</h2>
+  <div class="row" style="margin-bottom:8px">Tanggal <input type="date" id="tgl"> <span class="note">Satu baris per entri, contoh: <code>dedi secondary 18000</code>, <code>andiko 160.34</code>, <code>haryuni 480</code> (=3 Deb), <code>ame tier 2 450</code></span></div>
+  <textarea id="txt" placeholder="andiko 160.34&#10;dedi secondary 18000"></textarea>
+  <div class="row" style="margin-top:8px"><button class="p" onclick="parse()">Baca entri</button><button class="s" onclick="addRow()">+ Baris manual</button></div></div>
+ <div class="card hide" id="prev"><h2>Pratinjau (bisa diedit)</h2>
+  <table id="ptab"></table><div class="row" style="margin-top:10px"><button class="p" onclick="save()">Simpan ke database</button><span id="msg"></span></div></div>
+</section>
+<section id="t-ring" class="hide">
+ <div class="card"><div class="row"><h2 style="margin:0">Ringkasan</h2><input type="month" id="bln"></div><div class="kpi" id="kpi" style="margin-top:10px"></div></div>
+ <div class="card"><h2>Per tanggal</h2><div id="hari"></div></div>
+ <div class="card"><h2>Semua entri</h2><div id="ent"></div></div>
+</section>
+<section id="t-rekap" class="hide">
+ <div class="card"><h2>Bangun paket rekap</h2><div class="row"><input type="date" id="rtgl"><button class="p" id="rb" onclick="rekap()">Bangun rekap</button><button class="s" onclick="belum()">Gambar RM Belum Real</button><span id="rmsg"></span></div>
+ <div id="rout"></div></div>
+</section>
+<section id="t-roster" class="hide">
+ <div class="card"><h2>Roster RM &amp; target</h2><div class="row" style="margin-bottom:8px">Target total yang harus cocok: <input id="tt" type="number" style="width:110px"> <span id="rsum"></span><button class="p" onclick="saveRoster()">Simpan roster</button><button class="s" onclick="addRM()">+ RM</button></div>
+ <table id="rtab"></table></div>
+</section>
+<section id="t-db" class="hide">
+ <div class="card"><h2>Database xlsx</h2><div class="row"><input type="month" id="dbm"><button class="s" onclick="location='/api/db/'+dbm.value">Unduh</button></div>
+ <p class="note">Impor database bulan lain (nama file harus <code>Database_Desember_2026.xlsx</code>):</p><input type="file" id="imp" accept=".xlsx" onchange="imp()"><span id="imsg"></span></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id),BL=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+const nf=(n,d=2)=>Number(n).toLocaleString('id-ID',{minimumFractionDigits:d,maximumFractionDigits:d});
+const rp=j=>j<1000?`Rp${nf(j)} Jt`:`Rp${nf(j/1000)} M`;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S,rows=[];const today=new Date().toISOString().slice(0,10);
+const api=async(u,o)=>{const r=await fetch(u,o);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j};
+const post=(u,b,m='POST')=>api(u,{method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+const TABS={input:'Catat',ring:'Ringkasan',rekap:'Rekap',roster:'Roster',db:'Database'};
+$('nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-t="${k}" onclick="tab('${k}')">${v}</button>`).join('');
+function tab(k){Object.keys(TABS).forEach(t=>{$('t-'+t).classList.toggle('hide',t!==k)});document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===k));if(k==='ring'||k==='roster')load()}
+$('tgl').value=$('rtgl').value=today;$('bln').value=$('dbm').value=today.slice(0,7);$('bln').onchange=load;
+async function load(){S=await api('/api/state?bulan='+$('bln').value);const r=S.ringkas;
+ $('kpi').innerHTML=`<div><b>${rp(r.os)}</b>Disburse</div><div><b>${r.deb}</b>Debitur</div><div><b>${nf(r.pct)}%</b>dari ${rp(r.target)}</div><div><b>${r.kuadran.join(' / ')}</b>K1 / K2 / K3 / K4</div>`;
+ let cum=0;$('hari').innerHTML='<table><tr><th>Tanggal</th><th class=r>Baris</th><th class=r>Deb</th><th class=r>Disburse</th><th class=r>Kumulatif</th></tr>'+Object.entries(r.harian).sort().map(([d,h])=>{cum+=h.os;return `<tr><td>${d.split('-').reverse().join('/')}</td><td class=r>${h.baris}</td><td class=r>${h.deb}</td><td class=r>${rp(h.os)}</td><td class=r>${rp(cum)}</td></tr>`}).join('')+'</table>';
+ $('ent').innerHTML='<table><tr><th>Tanggal</th><th>RM</th><th>Jenis</th><th class=r>Plafon</th><th class=r>Deb</th><th></th></tr>'+[...S.rows].reverse().map(e=>`<tr><td>${e.tanggal.split('-').reverse().join('/')}</td><td>${esc(e.rm)}</td><td>${esc(e.jenis)}</td><td class=r>${rp(e.plafon)}</td><td class=r>${e.deb}</td><td><button class=s onclick="del(${e.id})">Hapus</button></td></tr>`).join('')+'</table>';
+ $('tt').value=S.cfg.targetTotal;drawRoster();if(!S.browser)alert('Chrome/Edge tidak ditemukan; PDF/PNG tidak bisa dibuat. Set CHROME_PATH.')}
+async function del(id){if(confirm('Hapus entri ini?')){await post(`/api/entries/${$('bln').value}/${id}`,{},'DELETE');load()}}
+function rmOpts(sel){return `<option value="">-- pilih --</option>`+S.roster.filter(r=>r.aktif!==false).map(r=>`<option ${r.short===sel?'selected':''}>${esc(r.short)}</option>`).join('')}
+function drawPrev(){$('ptab').innerHTML='<tr><th>RM</th><th>Jenis</th><th>Plafon (Jt)</th><th>Deb</th><th>Catatan</th><th></th></tr>'+rows.map((r,i)=>`<tr><td><select onchange="rows[${i}].rm=this.value">${rmOpts(r.rm)}</select></td><td><select onchange="rows[${i}].jenis=this.value"><option value="">--</option>${S.jenis.map(j=>`<option ${j===r.jenis?'selected':''}>${esc(j)}</option>`).join('')}</select></td><td><input type=number step=0.01 value="${r.plafon??''}" onchange="rows[${i}].plafon=+this.value"></td><td><input type=number style="width:70px" value="${r.deb??''}" onchange="rows[${i}].deb=+this.value"></td><td class="${r.ok?'ok':'warn'}">${esc((r.catatan||[]).join('; '))}</td><td><button class=s onclick="rows.splice(${i},1);drawPrev()">×</button></td></tr>`).join('');$('prev').classList.toggle('hide',!rows.length)}
+async function parse(){if(!S)await load();rows=await post('/api/parse',{text:$('txt').value});drawPrev();$('msg').textContent=''}
+function addRow(){rows.push({rm:'',jenis:'',plafon:null,deb:1,catatan:[]});drawPrev()}
+async function save(){const bad=rows.filter(r=>!r.rm||!r.jenis||!r.plafon||!r.deb);if(bad.length){$('msg').innerHTML='<span class=err>Lengkapi RM, jenis, plafon, Deb di semua baris.</span>';return}
+ try{const j=await post('/api/entries',{tanggal:$('tgl').value,items:rows});$('msg').innerHTML=`<span class=ok>${esc(j.pesan)}</span>`;rows=[];$('txt').value='';drawPrev();load()}catch(e){$('msg').innerHTML=`<span class=err>${esc(e.message)}</span>`}}
+async function rekap(){$('rb').disabled=true;$('rmsg').textContent='Membangun… (±10 detik)';try{const j=await post('/api/rekap',{tanggal:$('rtgl').value});$('rmsg').textContent='';
+ $('rout').innerHTML=(j.warn.length?`<p class=warn>${j.warn.map(esc).join('<br>')}</p>`:'')+'<h2>File</h2>'+j.files.map(f=>`<div><a href="${f}" target=_blank>${decodeURIComponent(f.split('/').pop())}</a></div>`).join('')+['caption1','caption2'].map((k,i)=>`<h2 style="margin-top:14px">Caption ${i+1} <button class=s onclick="navigator.clipboard.writeText(document.getElementById('${k}').textContent)">Salin</button></h2><pre id="${k}">${esc(j[k])}</pre>`).join('')}catch(e){$('rmsg').innerHTML=`<span class=err>${esc(e.message)}</span>`}$('rb').disabled=false}
+async function belum(){const j=await post('/api/belum-real',{tanggal:$('rtgl').value});window.open(j.file)}
+function drawRoster(){const t=S.roster.reduce((s,r)=>s+(r.aktif===false?0:+r.target||0),0),ok=Math.abs(t-S.cfg.targetTotal)<0.005;
+ $('rsum').innerHTML=`<b class="${ok?'ok':'err'}">Total target ${nf(t)} ${ok?'✓':'≠ '+nf(S.cfg.targetTotal)}</b> · ${S.roster.filter(r=>r.aktif!==false).length} RM aktif`;
+ $('rtab').innerHTML='<tr><th>Nama singkat</th><th>Nama lengkap</th><th>Kanca</th><th>Area</th><th>Target (Jt)</th><th>Aktif</th></tr>'+S.roster.map((r,i)=>`<tr>${['short','full','kanca','area'].map(k=>`<td><input value="${esc(r[k])}" onchange="S.roster[${i}].${k}=this.value"></td>`).join('')}<td><input type=number value="${r.target||0}" onchange="S.roster[${i}].target=+this.value;drawRoster()"></td><td><input type=checkbox ${r.aktif!==false?'checked':''} onchange="S.roster[${i}].aktif=this.checked;drawRoster()"></td></tr>`).join('')}
+function addRM(){S.roster.push({short:'Nama (Kode)',full:'',kanca:'KC ',area:'',target:0,aktif:true});drawRoster()}
+async function saveRoster(){await post('/api/roster',{roster:S.roster,targetTotal:$('tt').value},'PUT');S.cfg.targetTotal=+$('tt').value;drawRoster();alert('Roster tersimpan')}
+async function imp(){const f=$('imp').files[0];try{await api('/api/db/import?name='+encodeURIComponent(f.name),{method:'POST',body:await f.arrayBuffer()});$('imsg').innerHTML=' <span class=ok>Terimpor</span>'}catch(e){$('imsg').innerHTML=` <span class=err>${esc(e.message)}</span>`}}
+tab('input');load();
+</script></html>

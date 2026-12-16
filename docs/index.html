@@ -1,0 +1,50 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rekap Harian KPR RO Medan</title>
+<script src="config.js"></script><script src="roster-seed.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{--b:#003f87;--l:#e3e8ee}*{box-sizing:border-box}body{margin:0;font:14px 'Segoe UI',Arial,sans-serif;background:#f3f6fa;color:#1c2733}
+header{background:var(--b);color:#fff;padding:12px 24px;display:flex;gap:24px;align-items:center;flex-wrap:wrap}header h1{font-size:17px;margin:0}
+nav button{background:none;border:0;color:#cfe0f7;padding:8px 12px;font-size:14px;cursor:pointer;border-radius:6px}nav button.on{background:#fff;color:var(--b);font-weight:600}
+main{max-width:1150px;margin:18px auto;padding:0 16px}.card{background:#fff;border:1px solid var(--l);border-radius:10px;padding:16px;margin-bottom:14px}
+h2{margin:0 0 10px;font-size:16px;color:var(--b)}textarea{width:100%;height:130px;font:13px Consolas,monospace;padding:8px;border:1px solid #c5d0dc;border-radius:6px}
+input,select{font:inherit;padding:5px 7px;border:1px solid #c5d0dc;border-radius:6px}button.p{background:var(--b);color:#fff;border:0;padding:8px 14px;border-radius:6px;cursor:pointer;font:inherit}button.s{background:#fff;border:1px solid #c5d0dc;padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit}button:disabled{opacity:.5}
+table{border-collapse:collapse;width:100%}th{text-align:left;background:#eef2f7;padding:6px 8px;font-size:12px}td{padding:4px 6px;border-bottom:1px solid var(--l)}td input,td select{width:100%}
+.r{text-align:right}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.warn{color:#b45309}.err{color:#c0392b}.ok{color:#1b8a4b}.hide{display:none}
+.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.kpi div{background:#eef2f7;border-radius:8px;padding:10px}.kpi b{display:block;font-size:19px;color:var(--b)}
+pre{background:#0f1b2b;color:#e8f0fb;padding:12px;border-radius:8px;white-space:pre-wrap;margin:6px 0}.note{font-size:12px;color:#5b6b7b}img.pv{max-width:100%;border:1px solid var(--l);margin:6px 0}
+#gate{max-width:520px;margin:60px auto}
+</style>
+<header><h1>Rekap Harian KPR RO Medan</h1><nav id="nav" class="hide"></nav><span id="who" class="note" style="color:#cfe0f7;margin-left:auto"></span></header>
+<main>
+<div id="gate" class="card"><h2>Hubungkan Google Spreadsheet</h2>
+ <p class="note">Data disimpan di spreadsheet Google Anda sendiri. Buat spreadsheet kosong, lalu tempel ID-nya (bagian antara <code>/d/</code> dan <code>/edit</code> di URL).</p>
+ <div class="row"><input id="sid" placeholder="ID spreadsheet" style="flex:1"><button class="p" onclick="connect()">Masuk dengan Google</button></div><p id="gmsg"></p></div>
+<div id="app" class="hide">
+<section id="t-input">
+ <div class="card"><h2>Catat entri</h2>
+  <div class="row" style="margin-bottom:8px">Tanggal <input type="date" id="tgl"> <span class="note">Satu baris per entri: <code>dedi secondary 18000</code>, <code>andiko 160.34</code>, <code>haryuni 480</code> (=3 Deb), <code>ame tier 2 450</code></span></div>
+  <textarea id="txt"></textarea>
+  <div class="row" style="margin-top:8px"><button class="p" onclick="doParse()">Baca entri</button><button class="s" onclick="addRow()">+ Baris manual</button></div></div>
+ <div class="card hide" id="prev"><h2>Pratinjau (bisa diedit)</h2><table id="ptab"></table><div class="row" style="margin-top:10px"><button class="p" onclick="save()">Simpan ke spreadsheet</button><span id="msg"></span></div></div>
+</section>
+<section id="t-ring" class="hide">
+ <div class="card"><div class="row"><h2 style="margin:0">Ringkasan</h2><input type="month" id="bln"></div><div class="kpi" id="kpi" style="margin-top:10px"></div></div>
+ <div class="card"><h2>Per tanggal</h2><div id="hari"></div></div><div class="card"><h2>Semua entri</h2><div id="ent"></div></div>
+</section>
+<section id="t-rekap" class="hide">
+ <div class="card"><h2>Bangun paket rekap</h2><div class="row"><input type="date" id="rtgl"><button class="p" id="rb" onclick="rekap()">Bangun rekap</button><button class="s" onclick="belum()">Gambar RM Belum Real</button><span id="rmsg"></span></div><div id="rout"></div></div>
+</section>
+<section id="t-roster" class="hide">
+ <div class="card"><h2>Roster RM &amp; target</h2><div class="row" style="margin-bottom:8px">Target total: <input id="tt" type="number" style="width:110px"> <span id="rsum"></span><button class="p" onclick="saveRoster()">Simpan roster</button><button class="s" onclick="addRM()">+ RM</button></div><table id="rtab"></table></div>
+ <div class="card"><h2>Tempel roster dari Excel</h2><p class="note">Tiga kolom: KANCA, NAMA LENGKAP, TARGET (Jt). Menimpa roster di layar; klik "Simpan roster" untuk menyimpan.</p><textarea id="rpaste" placeholder="KC Contoh&#9;Nama Lengkap RM&#9;1,500"></textarea><div class="row" style="margin-top:8px"><button class="p" onclick="pasteRoster()">Pakai data ini</button></div></div>
+</section>
+<section id="t-db" class="hide">
+ <div class="card"><h2>Impor / ekspor xlsx</h2><p class="note">Impor <code>Database_*.xlsx</code> lama (sheet "Database") ke spreadsheet. Baris yang sama persis tidak ditambahkan dua kali.</p>
+ <input type="file" id="imp" accept=".xlsx" onchange="imp()"> <span id="imsg"></span><div class="row" style="margin-top:10px"><button class="s" onclick="expXlsx()">Unduh bulan terpilih (.xlsx)</button></div></div>
+</section>
+</div></main>
+<script src="logic.js"></script><script src="app.js"></script></html>

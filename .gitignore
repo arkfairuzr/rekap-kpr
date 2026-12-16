@@ -1,0 +1,8 @@
+node_modules/
+out/
+# Data bank: jangan masuk repo
+data/*.xlsx
+data/roster.json
+data/config.json
+*.log
+*.tmp*
