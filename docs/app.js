@@ -52,8 +52,15 @@ async function del(row) {
 let rows = [];
 const rmOpts = sel => '<option value="">-- pilih --</option>' + S.roster.filter(r => r.aktif !== false).map(r => `<option ${r.short === sel ? 'selected' : ''}>${esc(r.short)}</option>`).join('');
 function drawPrev() {
-  $('ptab').innerHTML = '<tr><th>RM</th><th>Jenis</th><th>Plafon (Jt)</th><th>Deb</th><th>Catatan</th><th></th></tr>' + rows.map((r, i) => `<tr><td><select onchange="rows[${i}].rm=this.value">${rmOpts(r.rm)}</select></td><td><select onchange="rows[${i}].jenis=this.value"><option value="">--</option>${L.JENIS.map(j => `<option ${j === r.jenis ? 'selected' : ''}>${esc(j)}</option>`).join('')}</select></td><td><input type=number step=0.01 value="${r.plafon ?? ''}" onchange="rows[${i}].plafon=+this.value"></td><td><input type=number style="width:70px" value="${r.deb ?? ''}" onchange="rows[${i}].deb=+this.value"></td><td class="${r.ok ? 'ok' : 'warn'}">${esc((r.catatan || []).join('; '))}</td><td><button class=s onclick="rows.splice(${i},1);drawPrev()">×</button></td></tr>`).join('');
+  $('ptab').innerHTML = '<tr><th>RM</th><th>Jenis</th><th>Plafon (Jt)</th><th>Deb</th><th>Catatan</th><th></th></tr>' + rows.map((r, i) => `<tr><td><select onchange="rows[${i}].rm=this.value">${rmOpts(r.rm)}</select></td><td><select onchange="rows[${i}].jenis=this.value"><option value="">--</option>${L.JENIS.map(j => `<option ${j === r.jenis ? 'selected' : ''}>${esc(j)}</option>`).join('')}</select></td><td><input type=number step=0.01 value="${r.plafon ?? ''}" oninput="rows[${i}].plafon=+this.value;updTot()"></td><td><input type=number style="width:70px" value="${r.deb ?? ''}" oninput="rows[${i}].deb=+this.value;updTot()"></td><td class="${r.ok ? 'ok' : 'warn'}">${esc((r.catatan || []).join('; '))}</td><td><button class=s onclick="rows.splice(${i},1);drawPrev()">×</button></td></tr>`).join('') +
+    '<tr style="background:#eef2f7;font-weight:700"><td colspan=2 class=r>Total <span id=pn></span></td><td id=ptp></td><td id=ptd></td><td colspan=2></td></tr>';
+  updTot();
   $('prev').classList.toggle('hide', !rows.length);
+}
+function updTot() {
+  const p = rows.reduce((s, r) => s + (+r.plafon || 0), 0), d = rows.reduce((s, r) => s + (+r.deb || 0), 0);
+  if (!$('ptp')) return;
+  $('pn').textContent = `(${rows.length} baris)`; $('ptp').textContent = `Rp${nf(p)} Jt${p >= 1000 ? ' = ' + rp(p) : ''}`; $('ptd').textContent = d;
 }
 function doParse() { rows = L.parseText($('txt').value, S.roster); drawPrev(); $('msg').textContent = ''; }
 function addRow() { rows.push({ rm: '', jenis: '', plafon: null, deb: 1, catatan: [] }); drawPrev(); }
