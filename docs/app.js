@@ -30,10 +30,10 @@ async function enter() {
 }
 
 // ---------- UI ----------
-const TABS = { input: 'Catat', ring: 'Ringkasan', rekap: 'Rekap', roster: 'Roster', db: 'Database' };
+const TABS = { input: 'Catat', ring: 'Ringkasan', rekap: 'Rekap', nett: 'Disburse Nett Realisasi Harian', roster: 'Roster', db: 'Database' };
 $('nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}" onclick="tab('${k}')">${v}</button>`).join('');
 function tab(k) { Object.keys(TABS).forEach(t => $('t-' + t).classList.toggle('hide', t !== k)); document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === k)); }
-$('tgl').value = $('rtgl').value = today; $('bln').value = today.slice(0, 7); $('bln').onchange = () => { if ($('rdate').value && $('rdate').value.slice(0, 7) !== $('bln').value) $('rdate').value = ''; renderRing(); };
+$('tgl').value = $('rtgl').value = $('ntgl').value = today; $('bln').value = today.slice(0, 7); $('bln').onchange = () => { if ($('rdate').value && $('rdate').value.slice(0, 7) !== $('bln').value) $('rdate').value = ''; renderRing(); };
 $('rdate').onchange = () => { if ($('rdate').value) $('bln').value = $('rdate').value.slice(0, 7); renderRing(); }; 
 tab('input');
 const upto = () => $('rdate').value || null;
@@ -86,7 +86,7 @@ async function save() {
 
 // ---------- Rekap: PNG via html2canvas, PDF via cetak ----------
 async function toCanvas(inner) {
-  const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-9999px;top:0;width:1000px;background:#fff';
+  const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-9999px;top:0;width:max-content;background:#fff';
   box.innerHTML = `<style>${L.CSS}</style>${inner}`; document.body.appendChild(box);
   await document.fonts.ready; await Promise.all([...box.querySelectorAll('img')].map(im => im.decode().catch(() => {})));
   const c = await html2canvas(box.querySelector('.wrap'), { scale: 2, backgroundColor: '#fff', useCORS: true }); box.remove(); return c;
@@ -111,6 +111,18 @@ async function rekap() {
     $('rmsg').textContent = '';
   } catch (e) { $('rmsg').innerHTML = `<span class=err>${esc(e.message)}</span>`; }
   $('rb').disabled = false;
+}
+let lastNett = null;
+async function nett() {
+  const t = $('ntgl').value; if (!t) { $('nmsg').innerHTML = '<span class=err>Pilih tanggal.</span>'; return; }
+  $('nb').disabled = true; $('nmsg').textContent = 'Membangun…';
+  try {
+    await load(); const D = L.trendData(S.rows, S.roster, t, $('ncmp').value || null), c = await toCanvas(L.html.trend(D)), png = c.toDataURL('image/png'), n = L.tglPendek(t).replace(/ /g, '_');
+    lastNett = { name: `Disburse_Nett_Realisasi_Harian_${n}.pdf`, pages: [c] };
+    $('nout').innerHTML = `<div class=row style="margin:10px 0"><button class=p onclick="lastPdf=lastNett;makePdf()">Unduh PDF</button><a href="${png}" download="Disburse_Nett_Realisasi_Harian_${n}.png"><button class=s>Unduh PNG</button></a></div><img class=pv src="${png}">`;
+    $('nmsg').textContent = '';
+  } catch (e) { $('nmsg').innerHTML = `<span class=err>${esc(e.message)}</span>`; }
+  $('nb').disabled = false;
 }
 function makePdf() {
   const { jsPDF } = window.jspdf, pg = lastPdf.pages; let doc;

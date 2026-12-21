@@ -36,6 +36,9 @@ pre{background:#0f1b2b;color:#e8f0fb;padding:12px;border-radius:8px;white-space:
 <section id="t-rekap" class="hide">
  <div class="card"><h2>Bangun paket rekap</h2><div class="row"><input type="date" id="rtgl"><button class="p" id="rb" onclick="rekap()">Bangun rekap</button><button class="s" onclick="belum()">Gambar RM Belum Real</button><span id="rmsg"></span></div><div id="rout"></div></div>
 </section>
+<section id="t-nett" class="hide">
+ <div class="card"><h2>Disburse Nett Realisasi Harian</h2><div class="row">Posisi tanggal <input type="date" id="ntgl"> <span class="note">pembanding</span> <input type="date" id="ncmp" title="Kosong = tanggal yang sama di bulan sebelumnya"><button class="p" id="nb" onclick="nett()">Bangun laporan</button><span id="nmsg"></span></div><div id="nout"></div></div>
+</section>
 <section id="t-roster" class="hide">
  <div class="card"><h2>Roster RM &amp; target</h2><div class="row" style="margin-bottom:8px">Target total: <input id="tt" type="number" style="width:110px"> <span id="rsum"></span><button class="p" onclick="saveRoster()">Simpan roster</button><button class="s" onclick="addRM()">+ RM</button></div><table id="rtab"></table></div>
  <div class="card"><h2>Tempel roster dari Excel</h2><p class="note">Tiga kolom: KANCA, NAMA LENGKAP, TARGET (Jt). Menimpa roster di layar; klik "Simpan roster" untuk menyimpan.</p><textarea id="rpaste" placeholder="KC Contoh&#9;Nama Lengkap RM&#9;1,500"></textarea><div class="row" style="margin-top:8px"><button class="p" onclick="pasteRoster()">Pakai data ini</button></div></div>
@@ -45,5 +48,5 @@ pre{background:#0f1b2b;color:#e8f0fb;padding:12px;border-radius:8px;white-space:
  <input type="file" id="imp" accept=".xlsx" onchange="imp()"> <span id="imsg"></span><div class="row" style="margin-top:10px"><button class="s" onclick="expXlsx()">Unduh bulan terpilih (.xlsx)</button></div></div>
 </section>
 </div></main>
-<script src="logic.js?v=4"></script><script src="app.js?v=6"></script>
+<script src="logic.js?v=7"></script><script src="app.js?v=7"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");</script></html>
