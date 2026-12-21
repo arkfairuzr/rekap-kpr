@@ -33,15 +33,18 @@ async function enter() {
 const TABS = { input: 'Catat', ring: 'Ringkasan', rekap: 'Rekap', roster: 'Roster', db: 'Database' };
 $('nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}" onclick="tab('${k}')">${v}</button>`).join('');
 function tab(k) { Object.keys(TABS).forEach(t => $('t-' + t).classList.toggle('hide', t !== k)); document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === k)); }
-$('tgl').value = $('rtgl').value = today; $('bln').value = today.slice(0, 7); $('bln').onchange = renderRing; 
+$('tgl').value = $('rtgl').value = today; $('bln').value = today.slice(0, 7); $('bln').onchange = () => { if ($('rdate').value && $('rdate').value.slice(0, 7) !== $('bln').value) $('rdate').value = ''; renderRing(); };
+$('rdate').onchange = () => { if ($('rdate').value) $('bln').value = $('rdate').value.slice(0, 7); renderRing(); }; 
 tab('input');
+const upto = () => $('rdate').value || null;
 const monthRows = () => { const [y, m] = $('bln').value.split('-').map(Number); return S.rows.filter(r => r.y === y && r.m === m); };
 async function load() { S = await readAll(); renderRing(); drawRoster(); }
 function renderRing() {
-  const s = L.summarize(monthRows(), S.roster);
+  const u = upto(), s = L.summarize(monthRows(), S.roster, u), hd = u ? s.harian[u] : null;
+  $('rinfo').textContent = u ? `Posisi s.d ${dmy(u)}` + (hd ? ` · hari itu: ${hd.deb} Deb, ${rp(hd.os)}` : ' · tidak ada entri hari itu') : '';
   $('kpi').innerHTML = `<div><b>${rp(s.os)}</b>Disburse</div><div><b>${s.deb}</b>Debitur</div><div><b>${nf(s.pct)}%</b>dari ${rp(s.target)}</div><div><b>${s.kuadran.join(' / ')}</b>K1 / K2 / K3 / K4</div>`;
   let c = 0; $('hari').innerHTML = '<table><tr><th>Tanggal</th><th class=r>Baris</th><th class=r>Deb</th><th class=r>Disburse</th><th class=r>Kumulatif</th></tr>' + Object.entries(s.harian).sort().map(([d, h]) => { c += h.os; return `<tr><td>${dmy(d)}</td><td class=r>${h.baris}</td><td class=r>${h.deb}</td><td class=r>${rp(h.os)}</td><td class=r>${rp(c)}</td></tr>`; }).join('') + '</table>';
-  $('ent').innerHTML = '<table><tr><th>Tanggal</th><th>RM</th><th>Jenis</th><th class=r>Plafon</th><th class=r>Deb</th><th></th></tr>' + [...monthRows()].reverse().map(e => `<tr><td>${dmy(e.tanggal)}</td><td>${esc(e.rm)}</td><td>${esc(e.jenis)}</td><td class=r>${rp(e.plafon)}</td><td class=r>${e.deb}</td><td><button class=s onclick="del(${e.row})">Hapus</button></td></tr>`).join('') + '</table>';
+  $('ent').innerHTML = '<table><tr><th>Tanggal</th><th>RM</th><th>Jenis</th><th class=r>Plafon</th><th class=r>Deb</th><th></th></tr>' + [...monthRows().filter(e => !u || e.tanggal <= u)].reverse().map(e => `<tr><td>${dmy(e.tanggal)}</td><td>${esc(e.rm)}</td><td>${esc(e.jenis)}</td><td class=r>${rp(e.plafon)}</td><td class=r>${e.deb}</td><td><button class=s onclick="del(${e.row})">Hapus</button></td></tr>`).join('') + '</table>';
 }
 async function del(row) {
   if (!confirm('Hapus entri ini dari spreadsheet?')) return;

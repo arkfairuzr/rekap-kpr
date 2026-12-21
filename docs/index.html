@@ -30,7 +30,7 @@ pre{background:#0f1b2b;color:#e8f0fb;padding:12px;border-radius:8px;white-space:
  <div class="card hide" id="prev"><h2>Pratinjau (bisa diedit)</h2><table id="ptab"></table><div class="row" style="margin-top:10px"><button class="p" onclick="save()">Simpan ke spreadsheet</button><span id="msg"></span></div></div>
 </section>
 <section id="t-ring" class="hide">
- <div class="card"><div class="row"><h2 style="margin:0">Ringkasan</h2><input type="month" id="bln"></div><div class="kpi" id="kpi" style="margin-top:10px"></div></div>
+ <div class="card"><div class="row"><h2 style="margin:0">Ringkasan</h2><input type="month" id="bln"> <span class="note">atau posisi tanggal</span> <input type="date" id="rdate"> <button class="s" onclick="$('rdate').value='';renderRing()">Semua tanggal</button> <span id="rinfo" class="note"></span></div><div class="kpi" id="kpi" style="margin-top:10px"></div></div>
  <div class="card"><h2>Per tanggal</h2><div id="hari"></div></div><div class="card"><h2>Semua entri</h2><div id="ent"></div></div>
 </section>
 <section id="t-rekap" class="hide">
@@ -45,5 +45,5 @@ pre{background:#0f1b2b;color:#e8f0fb;padding:12px;border-radius:8px;white-space:
  <input type="file" id="imp" accept=".xlsx" onchange="imp()"> <span id="imsg"></span><div class="row" style="margin-top:10px"><button class="s" onclick="expXlsx()">Unduh bulan terpilih (.xlsx)</button></div></div>
 </section>
 </div></main>
-<script src="logic.js?v=4"></script><script src="app.js?v=5"></script>
+<script src="logic.js?v=4"></script><script src="app.js?v=6"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");</script></html>
