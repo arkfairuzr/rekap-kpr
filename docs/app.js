@@ -19,7 +19,10 @@ async function readAll() {
   const j = await gas('read');
   const rows = j.rows.map((v, i) => ({ row: i + 2, m: +v[0], y: +v[1], tanggal: L.fromDmy(v[2]), rm: String(v[3] ?? ''), plafon: +v[4] || 0, deb: +v[5] || 0, jenis: v[6] || '', kanca: v[7] || '', full: v[8] || '' })).filter(x => x.rm && x.tanggal.length === 10);
   const roster = j.roster.filter(v => v[0]).map(v => ({ short: v[0], full: v[1] || '', kanca: v[2] || '', area: v[3] || '', target: +v[4] || 0, aktif: v[5] !== false && v[5] !== 'FALSE' }));
-  return { rows, roster, cfg: { targetTotal: j.targetTotal || 88400 } };
+  const dt = v => { const s = String(v ?? ''); return /^\d\d\/\d\d\/\d{4}$/.test(s) ? L.fromDmy(s) : s.slice(0, 10); }, kd = v => +String(v).replace(/,/g, '') || 0;
+  const pos = (j.pos || []).filter(v => v[0] !== '').map(v => ({ kode: kd(v[0]), tanggal: dt(v[1]), produk: String(v[2] || ''), deb: +v[3] || 0, os: +v[4] || 0 }));
+  const rka = (j.rka || []).filter(v => v[0] !== '').map(v => ({ kode: kd(v[0]), tanggal: dt(v[1]), kanca: String(v[2] || '').trim(), deb: +v[3] || 0, os: +v[4] || 0 }));
+  return { rows, roster, pos, rka, cfg: { targetTotal: j.targetTotal || 88400 } };
 }
 const rowVals = r => [r.m, r.y, dmy(r.tanggal), r.rm, r.plafon, r.deb, r.jenis, r.kanca, r.full];
 const appendRows = async values => { for (let i = 0; i < values.length; i += 200) await gas('append', { values: values.slice(i, i + 200) }); };
@@ -112,15 +115,53 @@ async function rekap() {
   } catch (e) { $('rmsg').innerHTML = `<span class=err>${esc(e.message)}</span>`; }
   $('rb').disabled = false;
 }
+// ---------- Tempel data posisi & RKA (disimpan ke spreadsheet; data kunci sama ditimpa) ----------
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, mei: 5, jun: 6, jul: 7, aug: 8, agu: 8, sep: 9, oct: 10, okt: 10, nov: 11, dec: 12, des: 12 };
+const N = s => (s == null || s === '' || s === '-' ? 0 : Number(String(s).replace(/,/g, '')) || 0);
+const pad = n => String(n).padStart(2, '0');
+function parsePos(text) {
+  const m = new Map(), re = /^(\d[\d,]*)\s+(\d{1,2})[ \-\/]([A-Za-z]{3})[a-z]*[ \-\/](\d{2,4})\s+(\S+)\s+(-|[\d,.]+)\s+(-|[\d,.]+)$/;
+  let bad = 0;
+  text.split(/\r?\n/).map(l => l.replace(/\t/g, ' ').trim()).filter(Boolean).forEach(l => {
+    const x = re.exec(l); if (!x || !MON[x[3].toLowerCase()]) { bad++; return; }
+    const y = +x[4] < 100 ? 2000 + +x[4] : +x[4], tgl = `${y}-${pad(MON[x[3].toLowerCase()])}-${pad(x[2])}`, kode = N(x[1]);
+    m.set(`${kode}|${tgl}|${x[5]}`, [kode, tgl, x[5], N(x[6]), N(x[7])]);
+  });
+  return { rows: [...m.values()], bad };
+}
+function parseRka(text) {
+  const m = new Map(), re = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d[\d,]*)\s+(.+?)(?:\s+(-|[\d,.]+))?\s+(-|[\d,.]+)$/;
+  let bad = 0;
+  text.split(/\r?\n/).map(l => l.replace(/\t/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean).forEach(l => {
+    const x = re.exec(l); if (!x) { bad++; return; }
+    const tgl = `${x[3]}-${pad(x[1])}-${pad(x[2])}`, kode = N(x[4]);
+    m.set(`${kode}|${tgl}`, [kode, tgl, x[5].trim(), N(x[6]), N(x[7])]);
+  });
+  return { rows: [...m.values()], bad };
+}
+async function savePaste(kind) {
+  const pos = kind === 'pos', box = $(pos ? 'ppos' : 'prka'), msg = $(pos ? 'pposmsg' : 'prkamsg');
+  const { rows, bad } = (pos ? parsePos : parseRka)(box.value);
+  if (!rows.length) { msg.innerHTML = '<span class=err>Tidak ada baris yang terbaca. Cek formatnya.</span>'; return; }
+  msg.textContent = 'Menyimpan…';
+  try {
+    await gas(pos ? 'savePos' : 'saveRka', { values: rows });
+    const key = r => (pos ? `${r.kode}|${r.tanggal}|${r.produk}` : `${r.kode}|${r.tanggal}`), arr = pos ? S.pos : S.rka;
+    rows.forEach(v => { const o = pos ? { kode: v[0], tanggal: v[1], produk: v[2], deb: v[3], os: v[4] } : { kode: v[0], tanggal: v[1], kanca: v[2], deb: v[3], os: v[4] }, i = arr.findIndex(r => key(r) === key(o)); if (i < 0) arr.push(o); else arr[i] = o; });
+    const dates = [...new Set(rows.map(v => dmy(v[1])))].join(', ');
+    msg.innerHTML = `<span class=ok>${rows.length} baris ${pos ? 'posisi' : 'RKA'} tersimpan (${dates}). Data lama dengan tanggal yang sama ditimpa.</span>` + (bad ? ` <span class=warn>${bad} baris dilewati karena formatnya tidak cocok.</span>` : '');
+    box.value = '';
+  } catch (e) { msg.innerHTML = `<span class=err>${esc(e.message)}${/tidak dikenal/i.test(e.message) ? ' — perbarui kode Apps Script dulu (lihat SETUP_APPS_SCRIPT.md)' : ''}</span>`; }
+}
 let lastNett = null;
 async function nett() {
   const t = $('ntgl').value; if (!t) { $('nmsg').innerHTML = '<span class=err>Pilih tanggal.</span>'; return; }
   $('nb').disabled = true; $('nmsg').textContent = 'Membangun…';
   try {
-    await load(); const D = L.trendData(S.rows, S.roster, t, $('ncmp').value || null), c = await toCanvas(L.html.trend(D)), png = c.toDataURL('image/png'), n = L.tglPendek(t).replace(/ /g, '_');
+    await load(); const D = L.trendData(S.rows, S.roster, t, $('ncmp').value || null, S.pos, S.rka), c = await toCanvas(L.html.trend(D)), png = c.toDataURL('image/png'), n = L.tglPendek(t).replace(/ /g, '_');
     lastNett = { name: `Disburse_Nett_Realisasi_Harian_${n}.pdf`, pages: [c] };
     $('nout').innerHTML = `<div class=row style="margin:10px 0"><button class=p onclick="lastPdf=lastNett;makePdf()">Unduh PDF</button><a href="${png}" download="Disburse_Nett_Realisasi_Harian_${n}.png"><button class=s>Unduh PNG</button></a></div><img class=pv src="${png}">`;
-    $('nmsg').textContent = '';
+    const ri = D.rkaInfo; $('nmsg').innerHTML = !ri.posDate || !ri.rkaDate ? `<span class=warn>Kolom RKA kosong: ${!ri.posDate ? 'belum ada data posisi sampai ' + dmy(t) : 'belum ada data RKA bulan ini'}.</span>` : `<span class=note>Posisi OS memakai data ${dmy(ri.posDate)}; RKA ${dmy(ri.rkaDate)}.</span>`;
   } catch (e) { $('nmsg').innerHTML = `<span class=err>${esc(e.message)}</span>`; }
   $('nb').disabled = false;
 }

@@ -211,7 +211,7 @@ function quadBlock(s, t, base) {
 // ---------- Laporan "Disburse Nett Realisasi Harian" (tren 3 bulan + perbandingan cabang) ----------
 const dimOf = (y, m) => new Date(y, m, 0).getDate();
 const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-function trendData(rows, roster, t, cmp) {
+function trendData(rows, roster, t, cmp, pos, rka) {
   const { y, m, d } = pk(t), act = roster.filter(r => r.aktif !== false);
   const fulls = new Set(act.map(r => r.full).filter(Boolean)), shorts = new Set(act.map(r => r.short));
   const mine = rows.filter(r => (r.full && fulls.has(r.full)) || shorts.has(r.rm));
@@ -222,13 +222,26 @@ function trendData(rows, roster, t, cmp) {
     let c = 0; const cum = daily.map(v => (c += v));
     return { ...mo, cur, cum: cum.slice(0, upto), atD: cum[Math.min(d, n) - 1], end: cum[upto - 1], label: `${BULAN[mo.m - 1].slice(0, 3)} ${mo.y}`, tag: `${d} ${BP[mo.m - 1]}'${String(mo.y).slice(2)}` };
   });
-  const pm = months[1], cmpDate = cmp || iso(pm.y, pm.m, Math.min(d, dimOf(pm.y, pm.m)));
+  const pm0 = months[1], cmpDate = cmp || iso(pm0.y, pm0.m, Math.min(d, dimOf(pm0.y, pm0.m))), pm = pk(cmpDate);
   const cm = months[2], sCur = summarize(mine.filter(r => r.y === cm.y && r.m === cm.m), roster, t), sPrev = summarize(mine.filter(r => r.y === pm.y && r.m === pm.m), roster, cmpDate);
+  const R = rkaCalc(pos || [], rka || [], t);
   const prevBy = Object.fromEntries(sPrev.perKanca.map(k => [k.kanca, k]));
-  const cabang = sCur.perKanca.map(k => { const p = prevBy[k.kanca] ? prevBy[k.kanca].os : 0, rp_ = k.os - p; return { kanca: k.kanca, prev: p, cur: k.os, rp: rp_, pct: p ? rp_ / p * 100 : null }; }).sort((a, b) => b.cur - a.cur);
+  const cabang = sCur.perKanca.map(k => { const p = prevBy[k.kanca] ? prevBy[k.kanca].os : 0, rp_ = k.os - p; const q = R.by[k.kanca]; return { kanca: k.kanca, prev: p, cur: k.os, rp: rp_, pct: p ? rp_ / p * 100 : null, rka: q ? q.rka : null, posOs: q ? q.pos : null, gap: q && q.rka != null && q.pos != null ? q.pos - q.rka : null, prka: q && q.rka ? q.pos / q.rka * 100 : null }; }).sort((a, b) => b.cur - a.cur);
   const pT = sPrev.tot, cT = sCur.tot;
-  return { t, cmpDate, series, sCur, sPrev, cabang, total: { prev: pT.os, cur: cT.os, rp: cT.os - pT.os, pct: pT.os ? (cT.os - pT.os) / pT.os * 100 : null, debPrev: pT.deb, debCur: cT.deb } };
+  const gs = cabang.filter(c => c.gap != null), gSum = gs.reduce((a, c) => a + c.gap, 0), pS = gs.reduce((a, c) => a + c.posOs, 0), rS = gs.reduce((a, c) => a + c.rka, 0);
+  return { t, cmpDate, series, rkaInfo: R.info, rkaTot: gs.length ? { gap: gSum, pct: rS ? pS / rS * 100 : null } : null, sCur, sPrev, cabang, total: { prev: pT.os, cur: cT.os, rp: cT.os - pT.os, pct: pT.os ? (cT.os - pT.os) / pT.os * 100 : null, debPrev: pT.deb, debCur: cT.deb } };
 }
+// RKA: posisi YTD (OS dalam Rp Juta) dibanding RKA bulan itu (Rp penuh -> Juta). Posisi dipakai pada tanggal yang sama, atau yang terdekat sebelumnya.
+function rkaCalc(pos, rka, t) {
+  const name = {}; [...rka].sort((a, b) => a.tanggal.localeCompare(b.tanggal)).forEach(r => { if (r.kanca && r.kode !== 201) name[r.kode] = r.kanca; });
+  const pd = [...new Set(pos.filter(p => p.produk === 'KPR' && p.tanggal <= t && p.tanggal.slice(0, 4) === t.slice(0, 4)).map(p => p.tanggal))].sort().pop() || null;
+  const rd = [...new Set(rka.filter(r => r.tanggal.slice(0, 7) === t.slice(0, 7)).map(r => r.tanggal))].sort().pop() || null;
+  const by = {}, get = k => by[k] || (by[k] = { pos: null, rka: null });
+  if (pd) pos.filter(p => p.tanggal === pd && p.produk === 'KPR' && name[p.kode]).forEach(p => (get(name[p.kode]).pos = p.os));
+  if (rd) rka.filter(r => r.tanggal === rd && r.kanca && r.kode !== 201).forEach(r => (get(r.kanca).rka = r.os / 1e6));
+  return { by, info: { posDate: pd, rkaDate: rd } };
+}
+const GP = n => (n == null ? '-' : NR(n)), PP = p => (p == null ? '-' : p.toFixed(2) + '%');
 const NR = n => { const r = Math.round(n); return r === 0 ? '-' : r < 0 ? `<span style="color:#c00000">(${Math.abs(r).toLocaleString('en-US')})</span>` : r.toLocaleString('en-US'); };
 const PR = p => (p == null ? '-' : Math.round(p * 10) === 0 ? '-' : p < 0 ? `<b style="color:#c00000">(${Math.abs(p).toFixed(1)}%)</b>` : `<b>+${p.toFixed(1)}%</b>`);
 function chartSvg(series) {
@@ -239,8 +252,16 @@ function chartSvg(series) {
   g += `<text x="${(x0 + x1) / 2}" y="${yb + 48}" font-size="13" fill="#7f7f7f" text-anchor="middle">Tanggal</text>`;
   series.forEach((s, i) => {
     g += `<polyline fill="none" stroke="${col[i]}" stroke-width="3.2" stroke-linejoin="round" points="${s.cum.map((v, j) => `${X(j + 1).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}"/>`;
+    if (!s.cur) return;
     const lx = X(s.cum.length), ly = Y(s.end), w = 62;
     g += `<rect x="${Math.min(lx - w / 2, W - w - 2)}" y="${ly - 30}" width="${w}" height="21" fill="${bg[i]}" rx="2"/><text x="${Math.min(lx, W - w / 2 - 2)}" y="${ly - 15}" font-size="13" fill="#333" text-anchor="middle">${Math.round(s.end).toLocaleString('en-US')}</text>`;
+  });
+  const prev = series.map((s, i) => ({ s, i })).filter(o => !o.s.cur);
+  [7, 14, 21, 31].forEach(d => {
+    const c = prev.map(o => { const dd = Math.min(d, o.s.cum.length); return { ...o, dd, v: o.s.cum[dd - 1] }; }).sort((a, b) => b.v - a.v)[0];
+    if (!c || !(c.v > 0)) return;
+    const lx = X(c.dd), ly = Y(c.v), w = 62;
+    g += `<circle cx="${lx}" cy="${ly}" r="3.5" fill="${col[c.i]}"/><rect x="${Math.min(Math.max(lx - w / 2, 2), W - w - 2)}" y="${ly - 30}" width="${w}" height="21" fill="${bg[c.i]}" rx="2"/><text x="${Math.min(Math.max(lx, w / 2 + 2), W - w / 2 - 2)}" y="${ly - 15}" font-size="13" fill="#333" text-anchor="middle">${Math.round(c.v).toLocaleString('en-US')}</text>`;
   });
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="font-family:Inter,Arial,sans-serif">${g}</svg>`;
 }
@@ -248,8 +269,8 @@ const TREND_CSS = `.wrap.w16{width:1600px;padding:0 0 24px}.w16 .hdr{margin:0 60
 .tr-row{display:flex;gap:18px;margin:6px 24px 0}.tr-chart{position:relative;width:800px;height:420px}.tr-tab{width:736px;margin-left:auto}
 .mini{position:absolute;left:0;top:34px;width:240px;border-collapse:collapse;font-size:14px}.mini td{padding:3px 8px}.mini td.v{text-align:right}
 .leg{display:flex;gap:22px;justify-content:center;font-size:13px;color:#555;margin-top:-4px}.leg i{display:inline-block;width:26px;height:4px;vertical-align:middle;margin-right:5px}
-table.cmp{border-collapse:collapse;width:100%;font-size:12px}table.cmp th{color:#fff;text-align:center;padding:5px 6px;border:1px solid #fff;font-weight:600}
-table.cmp td{padding:4px 8px;text-align:right;border-bottom:1px solid #d9d9d9;white-space:nowrap}table.cmp td.l{text-align:left}table.cmp tr.gt td{background:#4f81bd;color:#fff;font-weight:700;border:0}
+table.cmp{border-collapse:collapse;width:100%;font-size:11.5px}table.cmp th{color:#fff;text-align:center;padding:5px 6px;border:1px solid #fff;font-weight:600}
+table.cmp td{padding:4px 6px;text-align:right;border-bottom:1px solid #d9d9d9;white-space:nowrap}table.cmp td.l{text-align:left}table.cmp tr.gt td{background:#4f81bd;color:#fff;font-weight:700;border:0}
 table.btm{border-collapse:collapse;width:calc(100% - 48px);margin:14px 24px 0;font-size:12.5px}table.btm th{text-align:center;padding:5px 6px;font-weight:700;border:1px solid #fff;color:#000}
 table.btm td{text-align:right;padding:6px 8px;border:1px solid #fff;background:#d9d9d9;font-weight:700}table.btm td.l{text-align:left}`;
 function trendHtml(D) {
@@ -258,11 +279,11 @@ function trendHtml(D) {
   const mini = '<table class="mini">' + S.map((s, i) => '<tr><td style="background:' + bgs[i] + ';color:' + (i ? '#fff' : '#000') + ';font-weight:700">' + s.tag + '</td><td class="v" style="background:' + bgv[i] + '">' + Math.round(s.atD).toLocaleString('en-US') + '</td></tr>').join('') + '</table>';
   const legend = '<div class="leg">' + S.map((s, i) => '<span><i style="background:' + ['#ffc000', '#00b050', '#0070c0'][i] + '"></i>' + s.label + '</span>').join('') + '</div>';
   const th = (s, x) => '<th style="background:' + (x || '#4f81bd') + '">' + s + '</th>';
-  const cab = '<table class="cmp"><tr><th colspan="6" style="background:#0d2f7a;font-size:12.5px">PERBANDINGAN DISBURSEMENT PER CABANG</th></tr>' +
-    '<tr><th rowspan="2" style="background:#4f81bd;width:34px">NO</th><th rowspan="2" style="background:#4f81bd">Kantor Cabang</th><th colspan="2" style="background:#4f81bd">Disb Akumulasi</th><th colspan="2" style="background:#4f81bd">MoM</th></tr>' +
-    '<tr>' + th('Disb s.d ' + cmp) + th('Disb s.d ' + cur) + th('Rp') + th('%') + '</tr>' +
-    D.cabang.map((k, i) => '<tr><td style="text-align:center">' + (i + 1) + '</td><td class="l">' + esc(k.kanca) + '</td><td>' + I(k.prev) + '</td><td>' + I(k.cur) + '</td><td>' + NR(k.rp) + '</td><td>' + PR(k.pct) + '</td></tr>').join('') +
-    '<tr class="gt"><td></td><td style="text-align:center">GRAND TOTAL</td><td>' + I(D.total.prev) + '</td><td>' + I(D.total.cur) + '</td><td>' + NR(D.total.rp).replace('#c00000', '#ffd7d7') + '</td><td>' + PR(D.total.pct).replace('#c00000', '#ffd7d7') + '</td></tr></table>';
+  const cab = '<table class="cmp"><tr><th colspan="8" style="background:#0d2f7a;font-size:12.5px">PERBANDINGAN DISBURSEMENT PER CABANG</th></tr>' +
+    '<tr><th rowspan="2" style="background:#4f81bd;width:34px">NO</th><th rowspan="2" style="background:#4f81bd">Kantor Cabang</th><th colspan="2" style="background:#4f81bd">Disb Akumulasi</th><th colspan="2" style="background:#4f81bd">MoM</th><th colspan="2" style="background:#4f81bd">Penc RKA</th></tr>' +
+    '<tr>' + th('Disb s.d ' + cmp) + th('Disb s.d ' + cur) + th('Rp') + th('%') + th('GAP OS') + th('%RKA') + '</tr>' +
+    D.cabang.map((k, i) => '<tr><td style="text-align:center">' + (i + 1) + '</td><td class="l">' + esc(k.kanca) + '</td><td>' + I(k.prev) + '</td><td>' + I(k.cur) + '</td><td>' + NR(k.rp) + '</td><td>' + PR(k.pct) + '</td><td>' + GP(k.gap) + '</td><td>' + PP(k.prka) + '</td></tr>').join('') +
+    '<tr class="gt"><td></td><td style="text-align:center">GRAND TOTAL</td><td>' + I(D.total.prev) + '</td><td>' + I(D.total.cur) + '</td><td>' + NR(D.total.rp).replace('#c00000', '#ffd7d7') + '</td><td>' + PR(D.total.pct).replace('#c00000', '#ffd7d7') + '</td><td>' + (D.rkaTot ? NR(D.rkaTot.gap).replace('#c00000', '#ffd7d7') : '-') + '</td><td>' + (D.rkaTot ? PP(D.rkaTot.pct) : '-') + '</td></tr></table>';
   const J = D.sCur.allJ, pairs = [J.t1, J.t2, J.t3, J.kprs, J.sec, { deb: D.total.debCur, os: D.total.cur }, { deb: D.total.debPrev, os: D.total.prev }];
   const hd = (txt, span, bg, extra) => '<th ' + (span || '') + ' style="background:' + bg + ';' + (extra || '') + '">' + txt + '</th>';
   const sub = Array(7).fill('<th style="background:#d9d9d9">DEB</th><th style="background:#d9d9d9">OS</th>').join('');

@@ -18,3 +18,7 @@ Tempel URL itu di `docs/config.js` pada `scriptUrl`, lalu commit dan push. Tungg
 - Perubahan di Code.gs harus di-deploy ulang: **Deploy -> Manage deployments -> pensil -> Version: New version -> Deploy**. URL tidak berubah.
 - Siapa pun yang tahu URL web app bisa membaca/menulis/menghapus data. Jangan bagikan di tempat umum.
 - Project Google Cloud dan Client ID dari setup lama tidak dipakai lagi; boleh dihapus.
+
+## Memperbarui kode (fitur Posisi & RKA)
+Kalau `apps-script/Code.gs` berubah: buka Apps Script, ganti seluruh isi dengan versi terbaru, simpan.
+Lalu **Deploy → Manage deployments → ikon pensil → Version: New version → Deploy**. URL tidak berubah.

@@ -38,6 +38,12 @@ pre{background:#0f1b2b;color:#e8f0fb;padding:12px;border-radius:8px;white-space:
 </section>
 <section id="t-nett" class="hide">
  <div class="card"><h2>Disburse Nett Realisasi Harian</h2><div class="row">Posisi tanggal <input type="date" id="ntgl"> <span class="note">pembanding</span> <input type="date" id="ncmp" title="Kosong = tanggal yang sama di bulan sebelumnya"><button class="p" id="nb" onclick="nett()">Bangun laporan</button><span id="nmsg"></span></div><div id="nout"></div></div>
+ <div class="card"><h2>Data posisi &amp; RKA <span class="note">(untuk kolom Penc RKA)</span></h2>
+  <p class="note">Posisi: tempel per tanggal yang mau dicek. Kalau tanggalnya sudah ada, otomatis ditimpa. RKA: cukup sekali tiap bulan.</p>
+  <h3 style="margin:10px 0 4px">Posisi</h3><textarea id="ppos" rows="5" style="width:100%;font-family:monospace" placeholder="53	19 Dec 26	KPR	2,404	729,160"></textarea>
+  <div class="row"><button class="p" onclick="savePaste('pos')">Simpan posisi</button><span id="pposmsg"></span></div>
+  <h3 style="margin:10px 0 4px">RKA</h3><textarea id="prka" rows="5" style="width:100%;font-family:monospace" placeholder="12/31/2026	53	KC Medan Putri Hijau	2,598	718,471,768,487"></textarea>
+  <div class="row"><button class="p" onclick="savePaste('rka')">Simpan RKA</button><span id="prkamsg"></span></div></div>
 </section>
 <section id="t-roster" class="hide">
  <div class="card"><h2>Roster RM &amp; target</h2><div class="row" style="margin-bottom:8px">Target total: <input id="tt" type="number" style="width:110px"> <span id="rsum"></span><button class="p" onclick="saveRoster()">Simpan roster</button><button class="s" onclick="addRM()">+ RM</button></div><table id="rtab"></table></div>
@@ -48,5 +54,5 @@ pre{background:#0f1b2b;color:#e8f0fb;padding:12px;border-radius:8px;white-space:
  <input type="file" id="imp" accept=".xlsx" onchange="imp()"> <span id="imsg"></span><div class="row" style="margin-top:10px"><button class="s" onclick="expXlsx()">Unduh bulan terpilih (.xlsx)</button></div></div>
 </section>
 </div></main>
-<script src="logic.js?v=7"></script><script src="app.js?v=7"></script>
+<script src="logic.js?v=8"></script><script src="app.js?v=8"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");</script></html>
