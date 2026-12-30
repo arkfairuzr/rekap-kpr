@@ -202,6 +202,15 @@ const addRM = () => { S.roster.push({ short: 'Nama (Kode)', full: '', kanca: 'KC
 async function saveRoster() { S.cfg.targetTotal = +$('tt').value; await saveRosterSheet(S.roster); await gas('setTarget', { value: S.cfg.targetTotal }); drawRoster(); alert('Roster tersimpan di spreadsheet'); }
 
 // ---------- xlsx ----------
+// Tanggal dari Excel bisa berupa Date, angka serial, teks dd/mm/yyyy, atau yyyy-mm-dd. Selain itu (atau sebelum 2000) ditolak.
+function tglImpor(v) {
+  let t = '';
+  if (v instanceof Date) t = new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  else if (typeof v === 'number' && v > 36526 && v < 73051) t = new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
+  else if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(String(v).trim())) t = L.fromDmy(String(v).trim());
+  else if (/^\d{4}-\d\d-\d\d/.test(String(v))) t = String(v).slice(0, 10);
+  return t >= '2000' ? t : '';
+}
 async function imp() {
   const f = $('imp').files[0]; if (!f) return;
   try {
@@ -209,8 +218,9 @@ async function imp() {
     const data = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true }).slice(1).filter(v => v[3]);
     await load(); const key = r => [r.tanggal, r.rm, r.plafon, r.deb, r.jenis].join('|'), have = new Set(S.rows.map(key)), add = [];
     for (const v of data) {
-      const d = v[2] instanceof Date ? new Date(v[2].getTime() - v[2].getTimezoneOffset() * 6e4) : new Date(v[2]);
-      const r = { m: +v[0], y: +v[1], tanggal: d.toISOString().slice(0, 10), rm: String(v[3]), plafon: +v[4], deb: +v[5], jenis: v[6], kanca: v[7], full: v[8] };
+      const tanggal = tglImpor(v[2]);
+      if (!tanggal) throw new Error(`Tanggal tidak terbaca: "${v[2] ?? ''}" (${v[3]})`);
+      const r = { m: +v[0], y: +v[1], tanggal, rm: String(v[3]), plafon: +v[4], deb: +v[5], jenis: v[6], kanca: v[7], full: v[8] };
       if (!have.has(key(r))) add.push(rowVals(r));
     }
     if (add.length) await appendRows(add);
