@@ -75,6 +75,14 @@ function agg(list) {
   a.pct = a.target > 0 ? a.os / a.target * 100 : 0; return a;
 }
 const mkJ = () => ({ t1: { os: 0, deb: 0 }, t2: { os: 0, deb: 0 }, t3: { os: 0, deb: 0 }, kprs: { os: 0, deb: 0 }, sec: { os: 0, deb: 0 } });
+// Entri yang RM-nya tidak ada di roster aktif (mis. "Tanpa PN"): masuk total, cabang, dan area, tapi tidak dihitung sebagai RM/kuadran.
+function addLuar(a, list, upto) {
+  list.forEach(x => {
+    const k = jkey(x.jenis); a.os += x.plafon; a.deb += x.deb; a[k] += x.plafon;
+    if (upto && x.tanggal === upto) { a.osDay += x.plafon; a.debDay += x.deb; }
+  });
+  a.pct = a.target > 0 ? a.os / a.target * 100 : 0; return a;
+}
 function summarize(rows, roster, upto) {
   const used = rows.filter(r => !upto || r.tanggal <= upto), act = roster.filter(r => r.aktif !== false);
   const perRM = act.map((r, ix) => {
@@ -85,12 +93,16 @@ function summarize(rows, roster, upto) {
   });
   const byPct = (a, b) => b.pct - a.pct || b.os - a.os || a.ix - b.ix;
   const km = new Map(); perRM.forEach(r => (km.get(r.kanca) || km.set(r.kanca, []).get(r.kanca)).push(r));
-  const perKanca = [...km].map(([kanca, l]) => ({ kanca, ...agg(l) }));
+  const luar = used.filter(x => !act.some(r => (x.full && r.full ? x.full === r.full : x.rm === r.short)));
+  luar.forEach(x => km.has(x.kanca) || km.set(x.kanca, []));
+  const perKanca = [...km].map(([kanca, l]) => ({ kanca, ...addLuar(agg(l), luar.filter(x => x.kanca === kanca), upto) }));
   const am = new Map(); perRM.forEach(r => (am.get(r.areaKey) || am.set(r.areaKey, []).get(r.areaKey)).push(r));
-  const perArea = [...am].sort((a, b) => a[0] - b[0]).map(([key, l]) => ({ key, name: AREA_NAME[key] || '-', rms: [...l].sort(byPct), ...agg(l) }));
+  const areaLuar = x => AREA_BY_KANCA[x.kanca] || 0;
+  luar.forEach(x => am.has(areaLuar(x)) || am.set(areaLuar(x), []));
+  const perArea = [...am].sort((a, b) => a[0] - b[0]).map(([key, l]) => ({ key, name: AREA_NAME[key] || '-', rms: [...l].sort(byPct), ...addLuar(agg(l), luar.filter(x => areaLuar(x) === key), upto) }));
   const harian = {}; used.forEach(x => { const h = harian[x.tanggal] = harian[x.tanggal] || { baris: 0, deb: 0, os: 0 }; h.baris++; h.deb += x.deb; h.os += x.plafon; });
-  const tot = agg(perRM), dayJ = mkJ(), allJ = mkJ();
-  used.forEach(x => { if (!perRM.some(r => (x.full && r.full ? x.full === r.full : x.rm === r.short))) return; const k = jkey(x.jenis); allJ[k].os += x.plafon; allJ[k].deb += x.deb; if (upto && x.tanggal === upto) { dayJ[k].os += x.plafon; dayJ[k].deb += x.deb; } });
+  const tot = addLuar(agg(perRM), luar, upto), dayJ = mkJ(), allJ = mkJ();
+  used.forEach(x => { const k = jkey(x.jenis); allJ[k].os += x.plafon; allJ[k].deb += x.deb; if (upto && x.tanggal === upto) { dayJ[k].os += x.plafon; dayJ[k].deb += x.deb; } });
   return { perRM, perKanca, perArea, tot, byPct, dayJ, allJ, os: tot.os, deb: tot.deb, target: tot.target, pct: tot.pct, kuadran: tot.k, harian, jumlahRM: act.length };
 }
 function baseline(rows, roster, y, m) {
@@ -213,8 +225,7 @@ const dimOf = (y, m) => new Date(y, m, 0).getDate();
 const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 function trendData(rows, roster, t, cmp, pos, rka) {
   const { y, m, d } = pk(t), act = roster.filter(r => r.aktif !== false);
-  const fulls = new Set(act.map(r => r.full).filter(Boolean)), shorts = new Set(act.map(r => r.short));
-  const mine = rows.filter(r => (r.full && fulls.has(r.full)) || shorts.has(r.rm));
+  const mine = rows;
   const months = [2, 1, 0].map(k => { let mm = m - k, yy = y; while (mm < 1) { mm += 12; yy--; } return { y: yy, m: mm }; });
   const series = months.map((mo, i) => {
     const n = dimOf(mo.y, mo.m), cur = i === 2, upto = cur ? Math.min(d, n) : n, daily = Array(n).fill(0);
